@@ -1,0 +1,261 @@
+/* ============================================================
+   时光胶囊 & 恋爱里程碑（#/capsules）
+   ------------------------------------------------------------
+   · 写给未来的加密信件：设定解锁日期，到期前封印隐藏正文，到期自动启封
+   · 恋爱里程碑：根据开始日期自动计算 100 天 / 520 天 / 1000 天 / 周年纪念日
+   ============================================================ */
+(function (global) {
+  'use strict';
+
+  var S = global.Space;
+  var IDENTITIES = { cat: '小猫', fish: '小鱼', us: '我们' };
+  var IDENTITY_KEY = 'catfish-identity-v1';
+
+  var activeTab = 'capsules';
+  var composing = false;
+  var openedIds = {};
+
+  function $(id) { return document.getElementById(id); }
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function identity() {
+    try {
+      var v = global.localStorage.getItem(IDENTITY_KEY) || '';
+      return IDENTITIES[v] ? v : 'us';
+    } catch (e) { return 'us'; }
+  }
+  function whoLabel(k) { return IDENTITIES[k] || '我们'; }
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+  function dateStr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parseDate(s) {
+    var p = String(s || '').split('-');
+    if (p.length !== 3) return null;
+    var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function todayZero() {
+    var n = new Date();
+    return new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  }
+  function daysBetween(a, b) {
+    return Math.round((b.getTime() - a.getTime()) / 86400000);
+  }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+  function items() {
+    var doc = (S && S.get && S.get('capsules')) || {};
+    var arr = Array.isArray(doc.items) ? doc.items : [];
+    return arr.filter(function (c) { return c && typeof c === 'object'; }).sort(function (a, b) {
+      return String(a.unlockAt || '').localeCompare(String(b.unlockAt || ''));
+    });
+  }
+
+  function toast(msg) {
+    if (global.SpaceApp && global.SpaceApp.toast) global.SpaceApp.toast(msg);
+  }
+
+  function futureDateStr(addDays, addYears) {
+    var d = todayZero();
+    if (addYears) d.setFullYear(d.getFullYear() + addYears);
+    if (addDays) d.setDate(d.getDate() + addDays);
+    return dateStr(d);
+  }
+
+  function renderCapsulesTab() {
+    var list = items();
+    var today = todayZero();
+    var html = '<div class="cap-top-bar">' +
+      '<p class="cap-tip">写给未来的悄悄话，在解锁日之前会被温柔封印起来。</p>' +
+      '<button class="bubu-primary" type="button" data-cap-compose>' + (composing ? '收起' : '＋ 埋下胶囊') + '</button>' +
+      '</div>';
+
+    if (composing) {
+      html += '<div class="cap-form">' +
+        '<input class="bubu-field" id="capTitle" type="text" maxlength="40" placeholder="给这颗胶囊起个名字（如：一周年快乐）">' +
+        '<textarea class="bubu-field" id="capBody" rows="4" maxlength="500" placeholder="写下想对未来的你们说的话……"></textarea>' +
+        '<label class="cap-date-label">解锁日期' +
+        '  <input class="bubu-field" id="capDate" type="date" min="' + dateStr(today) + '" value="' + futureDateStr(30, 0) + '">' +
+        '</label>' +
+        '<div class="quick-pills" style="justify-content:flex-start;">' +
+        '  <button type="button" data-cap-quick="30d">30 天后</button>' +
+        '  <button type="button" data-cap-quick="100d">100 天后</button>' +
+        '  <button type="button" data-cap-quick="1y">明年今天</button>' +
+        '</div>' +
+        '<div class="bubu-form-actions"><button class="bubu-primary" type="button" data-cap-save>封存进云端</button>' +
+        '<button type="button" data-cap-compose>取消</button></div>' +
+        '</div>';
+    }
+
+    if (!list.length) {
+      html += '<div class="panel-empty"><span class="panel-empty-icon">⏳</span>' +
+        '<b>还没有时光胶囊</b><p>试着给 100 天后或明年今日的彼此写一段话吧。</p></div>';
+      return html;
+    }
+
+    html += '<div class="cap-list">';
+    list.forEach(function (c) {
+      var uDate = parseDate(c.unlockAt);
+      var left = uDate ? daysBetween(today, uDate) : 0;
+      var unlocked = left <= 0;
+      var isOpen = unlocked && !!openedIds[c.id];
+      html += '<article class="cap-card ' + (unlocked ? 'is-unlocked' : 'is-sealed') + '">' +
+        '<div class="cap-card-head">' +
+        '  <span class="cap-badge">' + (unlocked ? '💌 已启封' : ('🔒 还有 ' + left + ' 天')) + '</span>' +
+        '  <small>' + esc(c.unlockAt || '') + ' 解锁</small>' +
+        '  <button class="panel-del" type="button" data-cap-del="' + esc(c.id) + '" aria-label="删除">×</button>' +
+        '</div>' +
+        '<h3>' + esc(c.title || '一封给未来的信') + '</h3>' +
+        '<p class="cap-meta">' + esc(whoLabel(c.by)) + ' 封存于 ' + esc(c.createdAt ? dateStr(new Date(c.createdAt)) : '') + '</p>';
+      if (!unlocked) {
+        html += '<div class="cap-sealed-box"><span>到达解锁日当天自动开启</span></div>';
+      } else if (isOpen) {
+        html += '<div class="cap-open-box"><p>' + esc(c.text || '') + '</p>' +
+          '<button type="button" class="cap-toggle-btn" data-cap-open="' + esc(c.id) + '">收起</button></div>';
+      } else {
+        html += '<button type="button" class="cap-unlock-btn" data-cap-open="' + esc(c.id) + '">轻触拆开这颗时光胶囊</button>';
+      }
+      html += '</article>';
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function renderMilestonesTab() {
+    var startStr = (global.SpaceApp && SpaceApp.state && SpaceApp.state.profile && SpaceApp.state.profile.startDate) || '';
+    var start = parseDate(startStr);
+    if (!start) {
+      return '<div class="panel-empty"><span class="panel-empty-icon">📅</span>' +
+        '<b>还没设置恋爱开始日期</b><p>填好开始日期后，这里会自动算出你们的每一个百天、520 天和周年纪念日。</p>' +
+        '<button class="bubu-primary" type="button" data-cap-go-settings style="margin-top:12px;">去设置日期</button></div>';
+    }
+    var today = todayZero();
+    var days = daysBetween(start, today) + 1;
+    var defs = [
+      { label: '第 100 天', addDays: 99 },
+      { label: '第 200 天', addDays: 199 },
+      { label: '第 300 天', addDays: 299 },
+      { label: '1 周年', addYears: 1 },
+      { label: '第 520 天', addDays: 519 },
+      { label: '2 周年', addYears: 2 },
+      { label: '第 1000 天', addDays: 999 },
+      { label: '3 周年', addYears: 3 },
+      { label: '第 1314 天', addDays: 1313 },
+      { label: '5 周年', addYears: 5 }
+    ];
+    var rows = defs.map(function (def) {
+      var d = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+      if (def.addYears) d.setFullYear(d.getFullYear() + def.addYears);
+      if (def.addDays) d.setDate(d.getDate() + def.addDays);
+      var diff = daysBetween(today, d);
+      return { label: def.label, date: dateStr(d), diff: diff };
+    }).sort(function (a, b) {
+      if ((a.diff >= 0) !== (b.diff >= 0)) return a.diff >= 0 ? -1 : 1;
+      return a.diff >= 0 ? (a.diff - b.diff) : (b.diff - a.diff);
+    });
+
+    var html = '<div class="ms-hero-card"><span>在一起已经</span><strong>第 ' + Math.max(1, days) + ' 天</strong><small>从 ' + esc(startStr) + ' 开始</small></div>';
+    html += '<div class="ms-list">';
+    rows.forEach(function (r) {
+      var stateText = r.diff === 0 ? '就是今天 🎉' : (r.diff > 0 ? ('还有 ' + r.diff + ' 天') : ('已走过 ' + Math.abs(r.diff) + ' 天'));
+      html += '<div class="ms-row ' + (r.diff === 0 ? 'is-today' : (r.diff > 0 ? 'is-upcoming' : 'is-past')) + '">' +
+        '<div><b>' + esc(r.label) + '</b><small>' + esc(r.date) + '</small></div>' +
+        '<span>' + esc(stateText) + '</span>' +
+        '</div>';
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function render() {
+    var body = $('capsulesPageBody');
+    if (!body) return;
+    var tabs = '<div class="cap-tabs">' +
+      '<button type="button" class="' + (activeTab === 'capsules' ? 'is-on' : '') + '" data-cap-tab="capsules">时光胶囊</button>' +
+      '<button type="button" class="' + (activeTab === 'milestones' ? 'is-on' : '') + '" data-cap-tab="milestones">纪念日</button>' +
+      '</div>';
+    body.innerHTML = tabs + (activeTab === 'milestones' ? renderMilestonesTab() : renderCapsulesTab());
+  }
+
+  function bind() {
+    var page = $('capsulesPage');
+    if (!page || page._capBound) return;
+    page._capBound = true;
+    page.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var tab = t.closest('[data-cap-tab]');
+      if (tab) { activeTab = tab.getAttribute('data-cap-tab'); render(); return; }
+      if (t.closest('[data-cap-compose]')) { composing = !composing; render(); return; }
+      if (t.closest('[data-cap-go-settings]') && global.SpaceRouter) { global.SpaceRouter.go('settings'); return; }
+      var q = t.closest('[data-cap-quick]');
+      if (q) {
+        var val = q.getAttribute('data-cap-quick');
+        var dEl = $('capDate');
+        if (dEl) {
+          dEl.value = val === '1y' ? futureDateStr(0, 1) : (val === '100d' ? futureDateStr(100, 0) : futureDateStr(30, 0));
+        }
+        return;
+      }
+      if (t.closest('[data-cap-save]')) {
+        var title = ($('capTitle') && $('capTitle').value.trim()) || '';
+        var text = ($('capBody') && $('capBody').value.trim()) || '';
+        var unlockAt = ($('capDate') && $('capDate').value) || '';
+        if (!text) { toast('写下想对未来说的话吧'); return; }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(unlockAt)) { toast('请选择解锁日期'); return; }
+        var item = {
+          id: uid(),
+          title: title || '给未来的一封信',
+          text: text,
+          unlockAt: unlockAt,
+          by: identity(),
+          createdAt: Date.now()
+        };
+        if (S && S.apply) {
+          S.apply('capsules', function (doc) {
+            var arr = Array.isArray(doc.items) ? doc.items.slice() : [];
+            arr.push(item);
+            return { items: arr };
+          });
+        }
+        composing = false;
+        render();
+        toast('时光胶囊已封存进云端');
+        return;
+      }
+      var openBtn = t.closest('[data-cap-open]');
+      if (openBtn) {
+        var oid = openBtn.getAttribute('data-cap-open');
+        openedIds[oid] = !openedIds[oid];
+        render();
+        return;
+      }
+      var delBtn = t.closest('[data-cap-del]');
+      if (delBtn) {
+        var did = delBtn.getAttribute('data-cap-del');
+        if (S && S.apply) {
+          S.apply('capsules', function (doc) {
+            var arr = Array.isArray(doc.items) ? doc.items : [];
+            return { items: arr.filter(function (x) { return x && x.id !== did; }) };
+          });
+        }
+        render();
+        toast('胶囊已移除');
+      }
+    });
+    if (S && S.on) {
+      S.on('change', function (detail) {
+        var p = $('capsulesPage');
+        if (!p || p.hidden) return;
+        if (detail && detail.key && detail.key !== 'capsules' && detail.key !== 'profile') return;
+        render();
+      });
+    }
+  }
+
+  global.CapsulesPage = {
+    render: function () { bind(); render(); }
+  };
+})(window);

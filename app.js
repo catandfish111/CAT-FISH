@@ -572,6 +572,7 @@
       if (label === 'memories' && window.Memories) { closeDrawer(); window.Memories.open(); return; }
       if (label === 'wishes' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('wishes'); return; }
       if (label === 'settings' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('settings'); return; }
+      if (label === 'capsules' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('capsules'); return; }
       var target = { notes: 'notes', utilities: 'timer', calendar: 'reminders', mood: 'mood', decide: 'decide' }[label];
       if (target) openDrawer(target); else showSpaceToast('这个空间会慢慢长出更多故事');
     });
@@ -585,22 +586,26 @@
     if (typeof SpaceApp !== 'undefined' && SpaceApp.triggerMiss) SpaceApp.triggerMiss();
   });
 
-  /* 独立整页路由：首页 / 愿望清单 / 空间设置 */
+  /* 独立整页路由：首页 / 愿望清单 / 空间设置 / 时光胶囊 */
   if (window.SpaceRouter) {
     var wishesPage = document.getElementById('wishesPage');
     var settingsPage = document.getElementById('settingsPage');
+    var capsulesPage = document.getElementById('capsulesPage');
     var wishesBody = document.getElementById('wishesPageBody');
     var settingsBody = document.getElementById('settingsPageBody');
     function showSubpage(page) {
       closeDrawer();
       if (wishesPage) wishesPage.hidden = (page !== 'wishes');
       if (settingsPage) settingsPage.hidden = (page !== 'settings');
+      if (capsulesPage) capsulesPage.hidden = (page !== 'capsules');
       if (page === 'wishes' && typeof SpaceApp !== 'undefined' && wishesBody) SpaceApp.renderPanel('wishes', wishesBody);
       if (page === 'settings' && typeof SpaceApp !== 'undefined' && settingsBody) SpaceApp.renderPanel('settings', settingsBody);
+      if (page === 'capsules' && window.CapsulesPage) window.CapsulesPage.render();
     }
     window.SpaceRouter.register('', function () { showSubpage(''); });
     window.SpaceRouter.register('wishes', function () { showSubpage('wishes'); });
     window.SpaceRouter.register('settings', function () { showSubpage('settings'); });
+    window.SpaceRouter.register('capsules', function () { showSubpage('capsules'); });
     window.SpaceRouter.register('memories', function () {
       showSubpage('');
       if (window.Memories) window.Memories.open();
@@ -621,7 +626,10 @@
     var statMs = document.getElementById('statMilestone');
     if (statMs && statMs.parentNode) {
       statMs.parentNode.style.cursor = 'pointer';
-      statMs.parentNode.addEventListener('click', function () { window.SpaceRouter.go('settings'); });
+      statMs.parentNode.addEventListener('click', function () {
+        var hasDays = typeof SpaceApp !== 'undefined' && SpaceApp.daysSince && SpaceApp.daysSince() > 0;
+        window.SpaceRouter.go(hasDays ? 'capsules' : 'settings');
+      });
     }
     var statMem = document.getElementById('statMemory');
     if (statMem && statMem.parentNode) {
