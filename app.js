@@ -424,6 +424,8 @@
     notes: '日常便签',
     timer: '番茄钟',
     reminders: '重要提醒',
+    mood: '今日心情',
+    decide: '心动抽签',
     bubu: '布布偏好'
   };
   var PANEL_KICKERS = {
@@ -431,6 +433,8 @@
     notes: 'DAILY NOTES',
     timer: 'FOCUS & REMINDERS',
     reminders: 'FOCUS & REMINDERS',
+    mood: 'DAILY MOOD',
+    decide: 'LUCKY PICK',
     bubu: 'BUBU PREFERENCES'
   };
 
@@ -568,10 +572,18 @@
       if (label === 'memories' && window.Memories) { closeDrawer(); window.Memories.open(); return; }
       if (label === 'wishes' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('wishes'); return; }
       if (label === 'settings' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('settings'); return; }
-      var target = { notes: 'notes', utilities: 'timer', calendar: 'reminders' }[label];
+      var target = { notes: 'notes', utilities: 'timer', calendar: 'reminders', mood: 'mood', decide: 'decide' }[label];
       if (target) openDrawer(target); else showSpaceToast('这个空间会慢慢长出更多故事');
     });
   })(spaceTools[spaceIndex]);
+
+  var missBtn = document.getElementById('missBtn');
+  if (missBtn) missBtn.addEventListener('click', function () {
+    if (sound && sound.pop) sound.pop();
+    var rect = missBtn.getBoundingClientRect();
+    if (fx && fx.burstAt) fx.burstAt(rect.left + rect.width * 0.5, rect.top + rect.height * 0.4, 'heart', 14);
+    if (typeof SpaceApp !== 'undefined' && SpaceApp.triggerMiss) SpaceApp.triggerMiss();
+  });
 
   /* 独立整页路由：首页 / 愿望清单 / 空间设置 */
   if (window.SpaceRouter) {

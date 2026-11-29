@@ -14,11 +14,18 @@
   var NOTE_HIDDEN_KEY = 'catfish-note-hidden-v1';
 
   /* ---------------- 内存镜像 ---------------- */
+  var DEFAULT_DECIDE = ['吃火锅', '去散步', '看电影', '喝奶茶', '一起做饭', '吃甜品'];
+  var MOOD_LIST = [
+    ['✨', '开心'], ['💗', '想你'], ['🫂', '求抱抱'],
+    ['☀️', '元气'], ['😴', '困困'], ['🍵', '摸鱼']
+  ];
+
   var state = {
     profile: { startDate: '', title: '' },
     notes: [], reminders: [], wishes: [], memories: [],
     access: null,
-    timer: { running: false, mode: 'focus', endsAt: 0, duration: 1500, by: '' }
+    timer: { running: false, mode: 'focus', endsAt: 0, duration: 1500, by: '' },
+    mood: { missCount: 0, lastMissBy: '', lastMissAt: 0, moods: {}, decide: DEFAULT_DECIDE.slice() }
   };
 
   var currentPanel = '';
@@ -26,6 +33,7 @@
   var wishFilter = 'all';
   var wishDraftCat = '日常';
   var noteDraftColor = 'yellow';
+  var decidePicked = '';
 
   function $(id) { return document.getElementById(id); }
   function esc(v) {
@@ -122,6 +130,14 @@
       endsAt: Number(timer.endsAt) || 0,
       duration: Number(timer.duration) || 1500,
       by: typeof timer.by === 'string' ? timer.by : ''
+    };
+    var mood = pullDoc('mood', {});
+    state.mood = {
+      missCount: Number(mood.missCount) || 0,
+      lastMissBy: typeof mood.lastMissBy === 'string' ? mood.lastMissBy : '',
+      lastMissAt: Number(mood.lastMissAt) || 0,
+      moods: (mood.moods && typeof mood.moods === 'object') ? mood.moods : {},
+      decide: (Array.isArray(mood.decide) && mood.decide.length) ? mood.decide.slice() : DEFAULT_DECIDE.slice()
     };
   }
   function listOf(key) {
@@ -258,6 +274,47 @@
       var card = quoteEl.parentNode;
       if (card) card.hidden = !q;
     }
+    renderHomeMood();
+  }
+
+  function renderHomeMood() {
+    var missEl = $('missCount');
+    if (missEl) {
+      var mc = state.mood.missCount || 0;
+      missEl.textContent = mc ? ('已想彼此 ' + mc + ' 次') : '点一下告诉 TA';
+    }
+    var emojiEl = $('moodEmoji');
+    var textEl = $('moodText');
+    if (emojiEl && textEl) {
+      var map = state.mood.moods || {};
+      var latest = null;
+      Object.keys(map).forEach(function (k) {
+        var m = map[k];
+        if (m && m.label && (!latest || (m.at || 0) > (latest.at || 0))) {
+          latest = { who: k, emoji: m.emoji || '✨', label: m.label, at: m.at || 0 };
+        }
+      });
+      if (latest) {
+        emojiEl.textContent = latest.emoji;
+        textEl.textContent = identityLabel(latest.who) + '：' + latest.label;
+      } else {
+        emojiEl.textContent = '✨';
+        textEl.textContent = '今日心情';
+      }
+    }
+  }
+
+  function triggerMiss() {
+    optimistic('mood', function (doc) {
+      var next = (doc && typeof doc === 'object') ? doc : {};
+      next.missCount = (Number(next.missCount) || 0) + 1;
+      next.lastMissBy = identity();
+      next.lastMissAt = Date.now();
+      return next;
+    }).then(function () {
+      renderHomeMood();
+      toast('已把想念传给 TA 啦（共 ' + state.mood.missCount + ' 次）');
+    });
   }
 
   /* ---------------- 同步状态 ---------------- */
@@ -587,6 +644,51 @@
     return html;
   }
 
+  function renderMood() {
+    var map = state.mood.moods || {};
+    var mine = map[identity()] || null;
+    var html = intro('今天的心情', '选一个此刻的状态，另一台设备打开就能看见');
+    html += '<div class="mood-grid">';
+    MOOD_LIST.forEach(function (pair) {
+      var on = mine && mine.label === pair[1];
+      html += '<button type="button" class="mood-choice' + (on ? ' is-on' : '') + '" data-mood-pick="' + esc(pair[0] + '|' + pair[1]) + '">' +
+        '<span>' + pair[0] + '</span><b>' + pair[1] + '</b></button>';
+    });
+    html += '</div>';
+    var pairs = [['cat', '小猫'], ['fish', '小鱼'], ['us', '我们']].filter(function (p) { return map[p[0]] && map[p[0]].label; });
+    if (pairs.length) {
+      html += '<div class="mood-board">';
+      pairs.forEach(function (p) {
+        var m = map[p[0]];
+        html += '<div class="mood-board-row"><span>' + esc(m.emoji || '✨') + '</span><b>' + p[1] + ' · ' + esc(m.label) + '</b><small>' + esc(when(m.at)) + '</small></div>';
+      });
+      html += '</div>';
+    }
+    html += '<div class="mood-miss-summary">累计心动想念：<b>' + (state.mood.missCount || 0) + '</b> 次' +
+      (state.mood.lastMissAt ? (' · 最近 ' + esc(identityLabel(state.mood.lastMissBy)) + ' ' + esc(when(state.mood.lastMissAt))) : '') + '</div>';
+    return html;
+  }
+
+  function renderDecide() {
+    var opts = state.mood.decide && state.mood.decide.length ? state.mood.decide : DEFAULT_DECIDE;
+    var html = intro('心动抽签', '不知道吃什么或去哪玩时，交给小转盘决定吧');
+    html += '<div class="decide-stage">' +
+      '<span class="decide-kicker">TODAY\'S PICK</span>' +
+      '<strong id="decideResult">' + esc(decidePicked || '点下面抽一个') + '</strong>' +
+      '<div class="decide-actions">' +
+      '<button class="bubu-primary decide-spin-btn" type="button" data-decide-spin>✦ 帮我们选一个</button>' +
+      (decidePicked ? '<button type="button" data-decide-wish>加入愿望清单</button>' : '') +
+      '</div></div>';
+    html += '<div class="panel-inline-form" style="margin:14px 0 10px;"><input class="bubu-field" id="decideInput" type="text" maxlength="20" placeholder="加一个备选（如：看夜景）">' +
+      '<button class="bubu-primary" type="button" data-decide-add>添加</button></div>';
+    html += '<div class="decide-tags">';
+    opts.forEach(function (opt, idx) {
+      html += '<span class="decide-tag"><b>' + esc(opt) + '</b><button type="button" data-decide-del="' + idx + '" aria-label="删除">×</button></span>';
+    });
+    html += '</div>';
+    return html;
+  }
+
   /* ---------------- 面板入口 ---------------- */
   function renderPanel(name, el) {
     if (!el) return false;
@@ -597,6 +699,8 @@
     else if (name === 'notes') html = renderNotes();
     else if (name === 'reminders') html = renderReminders();
     else if (name === 'timer') html = renderTimer();
+    else if (name === 'mood') html = renderMood();
+    else if (name === 'decide') html = renderDecide();
     else if (name === 'settings') html = renderSettings();
     if (html === null) return false;
     el.innerHTML = html;
@@ -604,7 +708,7 @@
     var title = document.getElementById('drawerTitle');
     if (title) {
       var names = {
-        notes: '日常便签', wishes: '愿望清单',
+        notes: '日常便签', wishes: '愿望清单', mood: '今日心情', decide: '心动抽签',
         reminders: '重要提醒', timer: '番茄钟', settings: '空间设置'
       };
       title.textContent = names[name] || '日常工具';
@@ -652,6 +756,72 @@
     var target = e.target;
     if (!target || !target.closest) return false;
     var hit = function (sel) { return target.closest(sel); };
+
+    /* 心情 & 抽签 */
+    var moodPick = hit('[data-mood-pick]');
+    if (moodPick) {
+      var parts = moodPick.getAttribute('data-mood-pick').split('|');
+      var me = identity();
+      optimistic('mood', function (doc) {
+        var next = (doc && typeof doc === 'object') ? doc : {};
+        var map = (next.moods && typeof next.moods === 'object') ? next.moods : {};
+        map[me] = { emoji: parts[0] || '✨', label: parts[1] || '开心', at: Date.now() };
+        next.moods = map;
+        return next;
+      }).then(function () {
+        renderHomeMood();
+        renderPanel('mood', currentBody);
+        toast('心情已更新：' + (parts[0] || '') + ' ' + (parts[1] || ''));
+      });
+      return true;
+    }
+    if (hit('[data-decide-spin]')) {
+      var pool = state.mood.decide && state.mood.decide.length ? state.mood.decide : DEFAULT_DECIDE;
+      var chosen = pool[Math.floor(Math.random() * pool.length)];
+      if (pool.length > 1 && chosen === decidePicked) {
+        chosen = pool[(pool.indexOf(chosen) + 1) % pool.length];
+      }
+      decidePicked = chosen;
+      renderPanel('decide', currentBody);
+      return true;
+    }
+    if (hit('[data-decide-wish]') && decidePicked) {
+      var wItem = stamp();
+      wItem.text = decidePicked;
+      wItem.cat = '去玩';
+      wItem.done = false;
+      optimistic('wishes', function (doc) {
+        var items = Array.isArray(doc.items) ? doc.items : [];
+        items.push(wItem);
+        return { items: items };
+      }).then(function () { toast('已把「' + decidePicked + '」加入愿望清单'); });
+      return true;
+    }
+    if (hit('[data-decide-add]')) {
+      var di = $('decideInput');
+      var dText = di ? di.value.trim() : '';
+      if (!dText) { toast('先写一个备选项'); return true; }
+      optimistic('mood', function (doc) {
+        var next = (doc && typeof doc === 'object') ? doc : {};
+        var list = (Array.isArray(next.decide) && next.decide.length) ? next.decide.slice() : DEFAULT_DECIDE.slice();
+        if (list.indexOf(dText) < 0) list.push(dText);
+        next.decide = list;
+        return next;
+      }).then(function () { renderPanel('decide', currentBody); });
+      return true;
+    }
+    var decDel = hit('[data-decide-del]');
+    if (decDel) {
+      var dIdx = Number(decDel.getAttribute('data-decide-del'));
+      optimistic('mood', function (doc) {
+        var next = (doc && typeof doc === 'object') ? doc : {};
+        var list = (Array.isArray(next.decide) && next.decide.length) ? next.decide.slice() : DEFAULT_DECIDE.slice();
+        if (!isNaN(dIdx)) list.splice(dIdx, 1);
+        next.decide = list;
+        return next;
+      }).then(function () { renderPanel('decide', currentBody); });
+      return true;
+    }
 
     /* 愿望 */
     var wishCatBtn = hit('[data-wish-cat]');
@@ -1161,6 +1331,7 @@
     daysSince: daysSince,
     state: state,
     toast: toast,
-    statusText: statusText
+    statusText: statusText,
+    triggerMiss: triggerMiss
   };
 })(window);

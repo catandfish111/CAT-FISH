@@ -50,7 +50,7 @@
       token: String(raw.token || '').trim(),
       encryptedToken: (raw.encryptedToken && typeof raw.encryptedToken === 'object') ? raw.encryptedToken : null,
       iterations: Number(raw.iterations) || 150000,
-      docs: (raw.docs && raw.docs.length) ? raw.docs.slice() : ['profile', 'notes', 'reminders', 'wishes', 'memories', 'timer', 'access', 'media']
+      docs: (raw.docs && raw.docs.length) ? raw.docs.slice() : ['profile', 'notes', 'reminders', 'wishes', 'memories', 'timer', 'mood', 'access', 'media']
     };
   }
 

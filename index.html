@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-version" content="202611290429">
+<meta name="app-version" content="202611290853">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="format-detection" content="telephone=no,email=no,address=no">
 <meta name="theme-color" content="#8bd9f7">
@@ -19,9 +19,9 @@
 <title>小鱼和小猫的情侣空间</title>
 <link rel="preload" as="image" href="assets/bg-mobile-v2.jpg" media="(max-width: 768px)" fetchpriority="high">
 <link rel="preload" as="image" href="assets/bg-desktop-v2.jpg" media="(min-width: 769px)" fetchpriority="high">
-<link rel="stylesheet" href="styles.css?v=202611290429">
-<link rel="stylesheet" href="memories.css?v=202611290429">
-<link rel="stylesheet" href="baby-pet.css?v=202611290429">
+<link rel="stylesheet" href="styles.css?v=202611290853">
+<link rel="stylesheet" href="memories.css?v=202611290853">
+<link rel="stylesheet" href="baby-pet.css?v=202611290853">
 </head>
 <body>
 <section class="access-gate" id="accessGate" aria-labelledby="accessTitle">
@@ -73,6 +73,16 @@
           <span class="space-avatar avatar-fish" data-slot="fish" aria-label="小鱼"></span>
         </div>
         <p class="space-days">今天也是一起走过的第 <strong>1</strong> 天</p>
+        <div class="mood-bar" id="moodBar">
+          <button class="miss-btn" id="missBtn" type="button">
+            <span class="miss-heart" aria-hidden="true">♡</span>
+            <span class="miss-copy"><b>想你了</b><small id="missCount">点一下告诉 TA</small></span>
+          </button>
+          <button class="mood-pill" id="moodPill" type="button" data-space-tool="mood">
+            <span class="mood-emoji" id="moodEmoji">✨</span>
+            <span class="mood-text" id="moodText">今日心情</span>
+          </button>
+        </div>
         <div class="space-stats" id="spaceStats" aria-label="今天的小结">
           <div class="stat-card">
             <span>下一个纪念日</span>
@@ -112,6 +122,11 @@
           <button class="space-tool" type="button" data-space-tool="utilities">
             <span class="tool-icon tool-icon-tools" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9.5 2.5h5"/></svg></span>
             <span class="tool-copy"><b>专注与提醒</b><small>番茄钟与重要小事</small></span>
+            <span class="tool-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button>
+          <button class="space-tool space-tool-decide" type="button" data-space-tool="decide">
+            <span class="tool-icon tool-icon-decide" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/><path d="M8.5 3.5l1.5 2M15.5 3.5L14 5.5"/></svg></span>
+            <span class="tool-copy"><b>心动抽签</b><small>今天吃什么 / 去哪约会</small></span>
             <span class="tool-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
           </button>
           <button class="space-tool space-tool-letter" id="openLetter" type="button">
@@ -292,13 +307,13 @@
   <div class="veil" id="veil" hidden></div>
 </div>
 
-<script src="config.js?v=202611290429"></script>
-<script src="router.js?v=202611290429" defer></script>
-<script src="photo-store.js?v=202611290429" defer></script>
-<script src="sync.js?v=202611290429" defer></script>
-<script src="space-app.js?v=202611290429" defer></script>
-<script src="memories.js?v=202611290429" defer></script>
-<script src="app.js?v=202611290429" defer></script>
-<script src="baby-pet.js?v=202611290429" defer></script>
+<script src="config.js?v=202611290853"></script>
+<script src="router.js?v=202611290853" defer></script>
+<script src="photo-store.js?v=202611290853" defer></script>
+<script src="sync.js?v=202611290853" defer></script>
+<script src="space-app.js?v=202611290853" defer></script>
+<script src="memories.js?v=202611290853" defer></script>
+<script src="app.js?v=202611290853" defer></script>
+<script src="baby-pet.js?v=202611290853" defer></script>
 </body>
 </html>
