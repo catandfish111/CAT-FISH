@@ -236,10 +236,10 @@
   var bubuCountdown = $('bubuCountdown');
   var bubuCountdownMode = $('bubuCountdownMode');
   var bubuCountdownClock = $('bubuCountdownClock');
-  var bubuFeaturePanel = $('bubuFeaturePanel');
-  var bubuPanelTitle = $('bubuPanelTitle');
-  var bubuPanelBody = $('bubuPanelBody');
-  var bubuPanelClose = $('bubuPanelClose');
+  var spaceDrawer = $('spaceDrawer');
+  var drawerTitle = $('drawerTitle');
+  var drawerBody = $('drawerBody');
+  var drawerClose = $('drawerClose');
   var bubuContext = $('bubuContext');
   var BUBU_STORE = 'catfish-bubu-room-v2';
   var BUBU_FALLBACK = 'assets/bubu/安静一二（待机）.gif';
@@ -373,7 +373,7 @@
     if (duration) setTimeout(function () {
       if (actionSeq !== bubuActionSeq) return;                    /* 已经被别的动作取代了 */
       if (bubuDrag) return;                                       /* 正在拖，先别打断 */
-      if (bubuFeaturePanel && !bubuFeaturePanel.hidden) return;   /* 面板开着，保持不动 */
+      if (spaceDrawer && !spaceDrawer.hidden) return;   /* 抽屉开着，保持不动 */
       if (bubuData.settings.quiet) return;                        /* 开了安静模式 */
       showBubuAction(bubuActionAt(13), '');
     }, duration);
@@ -389,57 +389,82 @@
   }
 
   var PANEL_TITLES = {
-    hub: '小工具', memories: '我们的回忆', actions: '布布动作库',
-    notes: '便签', timer: '番茄钟', reminders: '提醒', settings: '设置'
+    actions: '布布动作库',
+    notes: '日常便签',
+    timer: '番茄钟',
+    reminders: '重要提醒',
+    bubu: '布布偏好'
+  };
+  var PANEL_KICKERS = {
+    actions: 'BUBU ACTIONS',
+    notes: 'DAILY NOTES',
+    timer: 'FOCUS & REMINDERS',
+    reminders: 'FOCUS & REMINDERS',
+    bubu: 'BUBU PREFERENCES'
   };
 
-  function bubuCurrentPanel() {
-    return bubuFeaturePanel && bubuFeaturePanel.getAttribute('data-panel') || 'actions';
+  function currentDrawer() {
+    return spaceDrawer && spaceDrawer.getAttribute('data-panel') || 'notes';
   }
 
-  /* 「总览」和「动作库」是纯本地面板；其余六个由 space-app.js 渲染 */
-  function renderBubuPanel(panel) {
-    if (!bubuPanelBody || !bubuPanelTitle) return;
-    panel = panel || bubuCurrentPanel();
-    if (bubuFeaturePanel) bubuFeaturePanel.setAttribute('data-panel', panel);
-    var tabs = document.querySelectorAll('[data-bubu-panel]');
-    for (var t = 0; t < tabs.length; t++) tabs[t].classList.toggle('is-active', tabs[t].getAttribute('data-bubu-panel') === panel);
+  function renderBubuPreferences() {
+    return '<div class="drawer-intro"><span>本机陪伴设置</span><small>只保存在当前设备</small></div>' +
+      '<label class="bubu-setting"><span><b>音效反馈</b><small>开信封、打字、点布布的轻音效</small></span><input type="checkbox" data-bubu-setting="sound"' + (bubuData.settings.sound ? ' checked' : '') + '></label>' +
+      '<label class="bubu-setting"><span><b>爱心泡泡</b><small>点击布布时冒出小爱心特效</small></span><input type="checkbox" data-bubu-setting="bubbles"' + (bubuData.settings.bubbles ? ' checked' : '') + '></label>' +
+      '<label class="bubu-setting"><span><b>自动换动作</b><small>待机一段时间后自己换个姿势</small></span><input type="checkbox" data-bubu-setting="auto"' + (bubuData.settings.auto ? ' checked' : '') + '></label>' +
+      '<label class="bubu-setting"><span><b>安静模式</b><small>不自动轮换动作，保持安静待机</small></span><input type="checkbox" data-bubu-setting="quiet"' + (bubuData.settings.quiet ? ' checked' : '') + '></label>';
+  }
 
-    if (typeof SpaceApp !== 'undefined' && SpaceApp.renderPanel(panel, bubuPanelBody)) {
-      bubuPanelTitle.textContent = PANEL_TITLES[panel] || '小工具';
+  /* 抽屉渲染：轻量工具（便签 / 番茄钟 / 提醒）由 space-app.js 渲染，布布动作与偏好留在这里 */
+  function renderDrawer(panel) {
+    if (!drawerBody || !drawerTitle) return;
+    panel = panel || currentDrawer();
+    if (spaceDrawer) spaceDrawer.setAttribute('data-panel', panel);
+    var kicker = document.getElementById('drawerKicker');
+    if (kicker) kicker.textContent = PANEL_KICKERS[panel] || 'SPACE WIDGET';
+    var subtabs = document.getElementById('drawerSubtabs');
+    if (subtabs) {
+      var showSub = (panel === 'timer' || panel === 'reminders');
+      subtabs.hidden = !showSub;
+      var subBtns = subtabs.querySelectorAll('[data-drawer]');
+      for (var s = 0; s < subBtns.length; s++) subBtns[s].classList.toggle('is-active', subBtns[s].getAttribute('data-drawer') === panel);
+    }
+
+    if (typeof SpaceApp !== 'undefined' && SpaceApp.renderPanel(panel, drawerBody)) {
+      drawerTitle.textContent = PANEL_TITLES[panel] || '日常工具';
       updateBubuCountdown();
       return;
     }
 
-    bubuPanelTitle.textContent = PANEL_TITLES[panel] || PANEL_TITLES.actions;
-    if (panel === 'hub') {
-      bubuPanelBody.innerHTML = '<div class="bubu-panel-intro"><span>日常小工具</span><small>选择一个功能开始使用</small></div><div class="bubu-tool-hub">' +
-        '<button type="button" data-bubu-panel="actions"><span class="hub-icon hub-icon-actions">✦</span><b>动作</b><small>和布布互动一下</small><i>→</i></button>' +
-        '<button type="button" data-bubu-panel="notes"><span class="hub-icon hub-icon-notes">♡</span><b>便签</b><small>留一句给彼此</small><i>→</i></button>' +
-        '<button type="button" data-bubu-panel="timer"><span class="hub-icon hub-icon-timer">◷</span><b>番茄钟</b><small>一起专注一会儿</small><i>→</i></button>' +
-        '<button type="button" data-bubu-panel="reminders"><span class="hub-icon hub-icon-reminders">♧</span><b>提醒</b><small>记住重要的小事</small><i>→</i></button>' +
-        '<button type="button" data-bubu-panel="settings"><span class="hub-icon hub-icon-settings">⚙</span><b>设置</b><small>调整布布偏好</small><i>→</i></button>' +
-        '</div>';
+    drawerTitle.textContent = PANEL_TITLES[panel] || PANEL_TITLES.actions;
+    if (panel === 'bubu') {
+      drawerBody.innerHTML = renderBubuPreferences();
     } else {
-      bubuPanelBody.innerHTML = '<div class="bubu-panel-intro"><span>全部动作</span><small>点选后布布会立刻换装</small></div><div class="bubu-action-grid">' +
+      drawerBody.innerHTML = '<div class="drawer-intro"><span>全部动作</span><small>点选后布布会立刻换装</small></div><div class="bubu-action-grid">' +
         BUBU_ACTIONS.map(function (action, index) {
           return '<button class="bubu-action-item" type="button" data-bubu-action="' + index + '"><img loading="lazy" decoding="async" src="' + bubuAsset(action.file) + '" alt="' + escapeBubuHtml(action.file) + '"><span>' + escapeBubuHtml(action.display || action.file) + '</span></button>';
         }).join('') + '</div>';
     }
     updateBubuCountdown();
   }
-  function openBubuPanel(panel) {
-    if (panel === 'memories' && window.Memories) { closeBubuPanel(); window.Memories.open(); return; }
-    if (!bubuFeaturePanel) return;
+  function openDrawer(panel) {
+    if (panel === 'memories' && window.Memories) { closeDrawer(); window.Memories.open(); return; }
+    if (panel === 'wishes' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('wishes'); return; }
+    if (panel === 'settings' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('settings'); return; }
+    if (!spaceDrawer) return;
     if (bubuContext) bubuContext.hidden = true;
-    bubuFeaturePanel.hidden = false;
-    bubuFeaturePanel.classList.remove('is-opening');
-    void bubuFeaturePanel.offsetWidth;
-    bubuFeaturePanel.classList.add('is-opening');
-    renderBubuPanel(panel || 'actions');
+    var backdrop = document.getElementById('drawerBackdrop');
+    if (backdrop) backdrop.hidden = false;
+    spaceDrawer.hidden = false;
+    spaceDrawer.classList.remove('is-opening');
+    void spaceDrawer.offsetWidth;
+    spaceDrawer.classList.add('is-opening');
+    renderDrawer(panel || 'notes');
   }
-  function closeBubuPanel() {
-    if (bubuFeaturePanel) bubuFeaturePanel.hidden = true;
+  function closeDrawer() {
+    var backdrop = document.getElementById('drawerBackdrop');
+    if (backdrop) backdrop.hidden = true;
+    if (spaceDrawer) spaceDrawer.hidden = true;
     if (bubuContext) bubuContext.hidden = true;
   }
   function randomBubuAction() {
@@ -449,19 +474,19 @@
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
-  /* 面板里的点击：云端的那些交给 space-app.js，本地的（动作库）留在这里 */
-  if (bubuFeaturePanel) bubuFeaturePanel.addEventListener('click', function (e) {
-    if (typeof SpaceApp !== 'undefined' && SpaceApp.handleClick(e, bubuFeaturePanel)) return;
+  /* 抽屉里的点击：云端的那些交给 space-app.js，本地动作库留在这里 */
+  if (spaceDrawer) spaceDrawer.addEventListener('click', function (e) {
+    if (typeof SpaceApp !== 'undefined' && SpaceApp.handleClick(e, spaceDrawer)) return;
     var actionButton = e.target.closest ? e.target.closest('[data-bubu-action]') : null;
     if (actionButton) {
       var action = BUBU_ACTIONS[Number(actionButton.getAttribute('data-bubu-action'))] || BUBU_ACTIONS[13];
       showBubuAction(action, action.quote);
-      closeBubuPanel();
+      closeDrawer();
       return;
     }
   });
-  if (bubuFeaturePanel) bubuFeaturePanel.addEventListener('change', function (e) {
-    if (typeof SpaceApp !== 'undefined' && SpaceApp.handleChange(e, bubuFeaturePanel)) return;
+  if (spaceDrawer) spaceDrawer.addEventListener('change', function (e) {
+    if (typeof SpaceApp !== 'undefined' && SpaceApp.handleChange(e, spaceDrawer)) return;
     var input = e.target.closest ? e.target.closest('[data-bubu-setting]') : null;
     if (!input) return;
     var key = input.getAttribute('data-bubu-setting');
@@ -472,20 +497,34 @@
     if (key === 'sound') { if (input.checked) sound.enable(); else sound.disable(); syncSoundButton(); }
     showSpaceToast(input.checked ? '已打开' : '已关闭');
   });
-  var bubuTabButtons = document.querySelectorAll('[data-bubu-panel]');
-  for (var bubuTabIndex = 0; bubuTabIndex < bubuTabButtons.length; bubuTabIndex++) (function (button) {
-    button.addEventListener('click', function (e) { e.stopPropagation(); openBubuPanel(button.getAttribute('data-bubu-panel')); });
-  })(bubuTabButtons[bubuTabIndex]);
-  /* 捕获阶段兜底，避免页面其它点击逻辑影响功能栏切换。 */
+  var drawerTabButtons = document.querySelectorAll('[data-drawer]');
+  for (var drawerTabIndex = 0; drawerTabIndex < drawerTabButtons.length; drawerTabIndex++) (function (button) {
+    button.addEventListener('click', function (e) { e.stopPropagation(); openDrawer(button.getAttribute('data-drawer')); });
+  })(drawerTabButtons[drawerTabIndex]);
+  /* 捕获阶段兜底，避免页面其它点击逻辑影响抽屉切换。 */
   document.addEventListener('click', function (e) {
-    var panelButton = e.target && e.target.closest ? e.target.closest('[data-bubu-panel]') : null;
-    if (!panelButton || !panelButton.closest('#bubuFeaturePanel,#bubuContext')) return;
+    var panelButton = e.target && e.target.closest ? e.target.closest('[data-drawer]') : null;
+    if (!panelButton || !panelButton.closest('#spaceDrawer,#bubuContext')) return;
     e.preventDefault();
-    openBubuPanel(panelButton.getAttribute('data-bubu-panel'));
+    openDrawer(panelButton.getAttribute('data-drawer'));
   }, true);
-  if (bubuPanelClose) bubuPanelClose.addEventListener('click', closeBubuPanel);
-  if (spaceMenu) spaceMenu.addEventListener('click', function () { openBubuPanel('settings'); });
-  if (bubuContext) bubuContext.addEventListener('click', function (e) { var button = e.target.closest ? e.target.closest('[data-bubu-panel]') : null; if (button) openBubuPanel(button.getAttribute('data-bubu-panel')); });
+  var drawerBackdrop = document.getElementById('drawerBackdrop');
+  if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeDrawer);
+  if (drawerClose) drawerClose.addEventListener('click', closeDrawer);
+  if (spaceMenu) spaceMenu.addEventListener('click', function () {
+    if (window.SpaceRouter) window.SpaceRouter.go('settings'); else openDrawer('settings');
+  });
+  var syncChipBtn = document.getElementById('syncChip');
+  if (syncChipBtn) syncChipBtn.addEventListener('click', function () {
+    if (window.SpaceRouter) window.SpaceRouter.go('settings');
+  });
+  var noteWidgetEl = document.getElementById('bubuNoteWidget');
+  if (noteWidgetEl) noteWidgetEl.addEventListener('click', function (e) {
+    if (e.target && e.target.closest('#bubuNoteClose')) return;
+    openDrawer('notes');
+  });
+  if (bubuCountdown) bubuCountdown.addEventListener('click', function () { openDrawer('timer'); });
+  if (bubuContext) bubuContext.addEventListener('click', function (e) { var button = e.target.closest ? e.target.closest('[data-drawer]') : null; if (button) openDrawer(button.getAttribute('data-drawer')); });
   document.addEventListener('click', function (e) {
     if (bubuContext && !bubuContext.hidden && !e.target.closest('#bubuContext,#bubuPet')) bubuContext.hidden = true;
   });
@@ -494,10 +533,48 @@
   for (var spaceIndex = 0; spaceIndex < spaceTools.length; spaceIndex++) (function (button) {
     button.addEventListener('click', function () {
       var label = button.getAttribute('data-space-tool');
-      var target = { memories: 'memories', utilities: 'hub', calendar: 'reminders', wishes: 'wishes', settings: 'settings' }[label];
-      if (target) openBubuPanel(target); else showSpaceToast('这个空间会慢慢长出更多故事');
+      if (label === 'home' && window.SpaceRouter) { window.SpaceRouter.go(''); return; }
+      if (label === 'memories' && window.Memories) { closeDrawer(); window.Memories.open(); return; }
+      if (label === 'wishes' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('wishes'); return; }
+      if (label === 'settings' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('settings'); return; }
+      var target = { notes: 'notes', utilities: 'timer', calendar: 'reminders' }[label];
+      if (target) openDrawer(target); else showSpaceToast('这个空间会慢慢长出更多故事');
     });
   })(spaceTools[spaceIndex]);
+
+  /* 独立整页路由：首页 / 愿望清单 / 空间设置 */
+  if (window.SpaceRouter) {
+    var wishesPage = document.getElementById('wishesPage');
+    var settingsPage = document.getElementById('settingsPage');
+    var wishesBody = document.getElementById('wishesPageBody');
+    var settingsBody = document.getElementById('settingsPageBody');
+    function showSubpage(page) {
+      closeDrawer();
+      if (wishesPage) wishesPage.hidden = (page !== 'wishes');
+      if (settingsPage) settingsPage.hidden = (page !== 'settings');
+      if (page === 'wishes' && typeof SpaceApp !== 'undefined' && wishesBody) SpaceApp.renderPanel('wishes', wishesBody);
+      if (page === 'settings' && typeof SpaceApp !== 'undefined' && settingsBody) SpaceApp.renderPanel('settings', settingsBody);
+    }
+    window.SpaceRouter.register('', function () { showSubpage(''); });
+    window.SpaceRouter.register('wishes', function () { showSubpage('wishes'); });
+    window.SpaceRouter.register('settings', function () { showSubpage('settings'); });
+    window.SpaceRouter.register('memories', function () {
+      showSubpage('');
+      if (window.Memories) window.Memories.open();
+    });
+    document.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('[data-route-back]')) {
+        window.SpaceRouter.back();
+      }
+    });
+    if (wishesPage) wishesPage.addEventListener('click', function (e) {
+      if (typeof SpaceApp !== 'undefined') SpaceApp.handleClick(e, wishesPage);
+    });
+    if (settingsPage) settingsPage.addEventListener('click', function (e) {
+      if (typeof SpaceApp !== 'undefined') SpaceApp.handleClick(e, settingsPage);
+    });
+    window.SpaceRouter.dispatch();
+  }
 
   var bubuClickTimer = 0, bubuLongTimer = 0, bubuLongTriggered = false, bubuSuppressClick = false, bubuDrag = null;
   function clearBubuLongTimer() { if (bubuLongTimer) { clearTimeout(bubuLongTimer); bubuLongTimer = 0; } }
@@ -535,7 +612,7 @@
       bubuLongTriggered = false;
       var rect = bubuPet.getBoundingClientRect();
       bubuDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, left: rect.left, top: rect.top, moved: false, vx: 0, vy: 0, at: Date.now() };
-      bubuLongTimer = setTimeout(function () { bubuLongTriggered = true; openBubuPanel('actions'); showSpaceToast('动作栏展开啦'); }, 640);
+      bubuLongTimer = setTimeout(function () { bubuLongTriggered = true; openDrawer('actions'); showSpaceToast('动作栏展开啦'); }, 640);
       try { bubuPet.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
     });
     bubuPet.addEventListener('pointermove', function (e) {
@@ -553,7 +630,7 @@
       else if (bubuLongTriggered) setTimeout(function () { bubuLongTriggered = false; }, 0);
     });
     bubuPet.addEventListener('pointercancel', function () { bubuDrag = null; clearBubuLongTimer(); bubuSuppressClick = false; });
-    bubuPet.addEventListener('dblclick', function (e) { e.preventDefault(); e.stopPropagation(); clearBubuLongTimer(); if (bubuClickTimer) { clearTimeout(bubuClickTimer); bubuClickTimer = 0; } openBubuPanel('actions'); });
+    bubuPet.addEventListener('dblclick', function (e) { e.preventDefault(); e.stopPropagation(); clearBubuLongTimer(); if (bubuClickTimer) { clearTimeout(bubuClickTimer); bubuClickTimer = 0; } openDrawer('actions'); });
     bubuPet.addEventListener('click', function (e) {
       e.stopPropagation(); clearBubuLongTimer();
       if (bubuSuppressClick || bubuLongTriggered) { bubuSuppressClick = false; return; }
@@ -566,7 +643,7 @@
   setInterval(function () {
     updateBubuCountdown();
     var now = Date.now();
-    if (now >= bubuAutoNextAt && !document.hidden && !bubuData.settings.quiet && bubuData.settings.auto && (!bubuFeaturePanel || bubuFeaturePanel.hidden) && (!app || app.dataset.phase === 'space') && !bubuDrag && now - bubuLastActionAt >= 30000) {
+    if (now >= bubuAutoNextAt && !document.hidden && !bubuData.settings.quiet && bubuData.settings.auto && (!spaceDrawer || spaceDrawer.hidden) && (!app || app.dataset.phase === 'space') && !bubuDrag && now - bubuLastActionAt >= 30000) {
       showBubuAction(randomBubuAction(), null, 2200);
       bubuAutoNextAt = Date.now() + 45000 + Math.floor(Math.random() * 20000);
     }

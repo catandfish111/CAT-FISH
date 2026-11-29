@@ -23,9 +23,6 @@
 
   var currentPanel = '';
   var currentBody = null;
-  var memoryEditorOpen = false;
-  var pendingPhoto = null;
-  var busy = false;
 
   function $(id) { return document.getElementById(id); }
   function esc(v) {
@@ -347,76 +344,30 @@
 
   /* ---------------- 面板渲染 ---------------- */
   function intro(title, sub) {
-    return '<div class="bubu-panel-intro"><span>' + esc(title) + '</span><small>' + esc(sub) + '</small></div>';
+    return '<div class="drawer-intro"><span>' + esc(title) + '</span><small>' + esc(sub) + '</small></div>';
   }
   function empty(icon, title, copy) {
     return '<div class="panel-empty"><span class="panel-empty-icon">' + icon + '</span><b>' + esc(title) + '</b><p>' + esc(copy) + '</p></div>';
   }
 
-  function renderMemories() {
-    var ps = photoStore();
-    var items = gallery();
-    var canUpload = !!(ps && ps.enabled && ps.hasToken());
-    var html = intro('我们的回忆', (ps && ps.enabled)
-      ? '照片加密后存进仓库，哪台设备输入同一个空间密码都能看到'
-      : '先在 config.js 里配好 storage.repo，照片才有地方放');
-    html += '<div class="panel-toolbar"><button class="bubu-primary" type="button" data-memory-new>＋ 添加一段回忆</button>' +
-      '<span class="panel-count">共 <b>' + items.length + '</b> 条</span></div>';
-
-    if (memoryEditorOpen) {
-      html += '<div class="memory-editor" id="memoryEditor">' +
-        '<label class="memory-pick"><input type="file" accept="image/*" data-memory-file hidden><span class="memory-pick-box" id="memoryPickBox">' +
-        (pendingPhoto ? '换一张照片' : '选择照片') + '</span></label>' +
-        '<div class="memory-preview" id="memoryPreview"' + (pendingPhoto ? '' : ' hidden') + '>' +
-        (pendingPhoto ? '<img src="' + esc(pendingPhoto.preview) + '" alt="预览">' : '') + '</div>' +
-        '<input class="bubu-field" id="memoryTitle" type="text" maxlength="40" placeholder="给这段回忆起个名字">' +
-        '<textarea class="bubu-field bubu-note-field" id="memoryText" rows="3" maxlength="300" placeholder="那天发生了什么……"></textarea>' +
-        '<div class="bubu-form-actions"><button class="bubu-primary" type="button" data-memory-save>保存</button>' +
-        '<button type="button" data-memory-cancel>取消</button></div>' +
-        '<p class="panel-note">' + (canUpload
-          ? '照片会压到长边 1400 像素、加密后提交进仓库，滚到跟前才解密显示。'
-          : '这台设备还没有写入密钥：去「设置 → 写入密钥」贴一次就能传照片，也可以只写文字。') + '</p>' +
-        '</div>';
-    }
-
-    if (!items.length) {
-      html += empty('♡', '还没有回忆', '放一张照片进来，它会加密存进仓库，两个人都能看到。');
-      return html;
-    }
-
-    html += '<div class="memory-grid">';
-    items.forEach(function (item) {
-      var photoHtml = item.name
-        ? '<img loading="lazy" decoding="async" data-photo="' + esc(item.name) + '" alt="' + esc(item.title || '回忆') + '">'
-        : '<span class="memory-no-photo">♡</span>';
-      var key = item.name || item.id || '';
-      html += '<article class="memory-card" data-memory-id="' + esc(key) + '">' +
-        '<div class="memory-photo">' + photoHtml + '</div>' +
-        '<div class="memory-info"><b>' + esc(item.title || (item.name ? '一段回忆' : '没有名字的一段')) + '</b>' +
-        (item.text ? '<p>' + esc(item.text) + '</p>' : '') +
-        '<small>' + esc(when(item.at)) + (item.by ? ' · ' + esc(identityLabel(item.by)) : '') + '</small></div>' +
-        (canUpload
-          ? '<button class="panel-del" type="button" data-memory-del="' + esc(key) + '" data-memory-sha="' + esc(item.sha || '') + '" aria-label="删除这条回忆">×</button>'
-          : '') +
-        '</article>';
-    });
-    html += '</div>';
-    return html;
-  }
-
   function renderWishes() {
+    var total = state.wishes.length;
     var done = state.wishes.filter(function (w) { return w.done; }).length;
-    var html = intro('想和你一起', '写下来的愿望两个人都能看到，谁勾掉都算数');
-    html += '<div class="panel-inline-form"><input class="bubu-field" id="wishInput" type="text" maxlength="60" placeholder="想一起做的一件小事">' +
+    var pct = total ? Math.round((done / total) * 100) : 0;
+    var html = '<div class="wish-progress-card">' +
+      '<div class="wish-progress-top"><b>想和你一起做的事</b><span>' + done + ' / ' + total + ' 已实现</span></div>' +
+      '<div class="wish-progress-bar"><div class="wish-progress-fill" style="width:' + pct + '%"></div></div>' +
+      '</div>';
+    html += '<div class="panel-inline-form" style="margin-bottom:14px;"><input class="bubu-field" id="wishInput" type="text" maxlength="60" placeholder="写一件想一起做的小事">' +
       '<button class="bubu-primary" type="button" data-wish-add>加上</button></div>';
-    if (!state.wishes.length) {
+    if (!total) {
       html += empty('✦', '清单还是空的', '「去看一次海」「学会做那道菜」，随便写一件。');
     } else {
       var items = state.wishes.slice().sort(function (a, b) {
         if (!!a.done !== !!b.done) return a.done ? 1 : -1;
         return (b.at || 0) - (a.at || 0);
       });
-      html += '<p class="panel-count panel-count-top">已完成 <b>' + done + '</b> / ' + state.wishes.length + '</p><ul class="wish-list">';
+      html += '<ul class="wish-list">';
       items.forEach(function (item) {
         html += '<li class="wish-row' + (item.done ? ' is-done' : '') + '">' +
           '<button class="wish-check" type="button" data-wish-toggle="' + esc(item.id) + '" aria-label="标记完成">' + (item.done ? '✓' : '') + '</button>' +
@@ -572,8 +523,7 @@
     currentPanel = name;
     currentBody = el;
     var html = null;
-    if (name === 'memories') html = renderMemories();
-    else if (name === 'wishes') html = renderWishes();
+    if (name === 'wishes') html = renderWishes();
     else if (name === 'notes') html = renderNotes();
     else if (name === 'reminders') html = renderReminders();
     else if (name === 'timer') html = renderTimer();
@@ -581,33 +531,37 @@
     if (html === null) return false;
     el.innerHTML = html;
     if (name === 'settings') fillPhotoStats();
-    if (name === 'memories') {
-      var ps = photoStore();
-      if (ps && ps.hydrate) ps.hydrate(el);
-    }
-    var title = document.getElementById('bubuPanelTitle');
+    var title = document.getElementById('drawerTitle');
     if (title) {
       var names = {
-        memories: '我们的回忆', notes: '便签', wishes: '想和你一起',
-        reminders: '提醒', timer: '番茄钟', settings: '设置'
+        notes: '日常便签', wishes: '愿望清单',
+        reminders: '重要提醒', timer: '番茄钟', settings: '空间设置'
       };
-      title.textContent = names[name] || '小工具';
+      title.textContent = names[name] || '日常工具';
     }
     return true;
   }
 
-  /* 云端来的变化：面板没开着就只刷新首页 */
+  /* 云端来的变化：只有当前打开着的页或抽屉才重绘 */
   function refreshUI() {
     pullAll();
     renderDays();
     renderHomeNote();
     renderStats();
     renderSyncChip();
-    if (!currentBody || !currentPanel) return;
+    var wishesPage = $('wishesPage');
+    var settingsPage = $('settingsPage');
+    var drawer = $('spaceDrawer');
     var active = document.activeElement;
-    var typingInPanel = active && currentBody.contains(active) && /input|textarea|select/i.test(active.tagName);
-    if (typingInPanel || memoryEditorOpen) return;
-    renderPanel(currentPanel, currentBody);
+    var targetBody = null;
+    var targetName = '';
+    if (wishesPage && !wishesPage.hidden) { targetName = 'wishes'; targetBody = $('wishesPageBody'); }
+    else if (settingsPage && !settingsPage.hidden) { targetName = 'settings'; targetBody = $('settingsPageBody'); }
+    else if (drawer && !drawer.hidden && currentPanel) { targetName = currentPanel; targetBody = currentBody; }
+    if (!targetBody || !targetName) return;
+    var typingInPanel = active && targetBody.contains(active) && /input|textarea|select/i.test(active.tagName);
+    if (typingInPanel) return;
+    renderPanel(targetName, targetBody);
   }
 
   /* ---------------- 各模块的写操作 ---------------- */
@@ -628,72 +582,6 @@
     var target = e.target;
     if (!target || !target.closest) return false;
     var hit = function (sel) { return target.closest(sel); };
-
-    /* 回忆 */
-    if (hit('[data-memory-new]')) {
-      memoryEditorOpen = true;
-      pendingPhoto = null;
-      renderPanel('memories', currentBody);
-      return true;
-    }
-    if (hit('[data-memory-cancel]')) {
-      memoryEditorOpen = false;
-      pendingPhoto = null;
-      renderPanel('memories', currentBody);
-      return true;
-    }
-    if (hit('[data-memory-save]')) {
-      if (busy) return true;
-      var titleEl = $('memoryTitle');
-      var textEl = $('memoryText');
-      var title = titleEl ? titleEl.value.trim() : '';
-      var text = textEl ? textEl.value.trim() : '';
-      if (!title && !text && !pendingPhoto) { toast('写点什么，或者挑一张照片'); return true; }
-      var ps = photoStore();
-      if (pendingPhoto && (!ps || !ps.enabled)) { toast('config.js 里还没配 storage.repo，照片没地方放'); return true; }
-      if (pendingPhoto && !ps.hasToken()) { toast('这台设备还没有上传密钥，去「设置 → 照片仓库」贴一次'); return true; }
-      busy = true;
-      var photoPromise = pendingPhoto
-        ? ps.upload(pendingPhoto.blob).then(function (entry) { return entry.name; })
-        : Promise.resolve('');
-      photoPromise.then(function (photoName) {
-        return addMemory({ title: title || (photoName ? '一段回忆' : '记一笔'), text: text, photoName: photoName });
-      }).then(function () {
-        busy = false;
-        memoryEditorOpen = false;
-        pendingPhoto = null;
-        renderPanel('memories', currentBody);
-      }).catch(function (err) {
-        busy = false;
-        toast('保存失败：' + (err.message || '网络不通'));
-      });
-      return true;
-    }
-    var memDel = hit('[data-memory-del]');
-    if (memDel) {
-      var key = memDel.getAttribute('data-memory-del');
-      var sha = memDel.getAttribute('data-memory-sha') || '';
-      if (global.confirm && !global.confirm('删掉这段回忆？仓库里那张照片也会一起删掉。')) return true;
-      var ps2 = photoStore();
-      var removeRemote = (ps2 && sha)
-        ? ps2.remove(key, sha).catch(function (err) { toast('仓库里的照片没删掉：' + (err.message || '网络')); })
-        : Promise.resolve();
-      removeRemote.then(function () {
-        return S.mutate('memories', function (doc) {
-          var items = Array.isArray(doc.items) ? doc.items : [];
-          return {
-            items: items.filter(function (it) {
-              return it.photoName !== key && it.id !== key;
-            })
-          };
-        });
-      }).then(function () {
-        toast('已经删掉');
-        renderPanel('memories', currentBody);
-        renderStats();
-      });
-      return true;
-    }
 
     /* 愿望 */
     if (hit('[data-wish-add]')) {
@@ -931,35 +819,7 @@
     return false;
   }
 
-  function handleChange(e, root) {
-    var target = e.target;
-    if (!target || !target.closest) return false;
-    if (target.closest('[data-memory-file]')) {
-      var file = target.files && target.files[0];
-      if (!file) return true;
-      var ps = photoStore();
-      if (!ps || !ps.enabled) { toast('config.js 里还没配 storage.repo，照片没地方放'); return true; }
-      toast('正在压缩照片……');
-      ps.prepare(file).then(function (res) {
-        pendingPhoto = {
-          blob: res.blob,
-          preview: res.preview,
-          width: res.width,
-          height: res.height
-        };
-        var box = $('memoryPickBox');
-        if (box) box.textContent = '换一张照片';
-        var preview = $('memoryPreview');
-        if (preview) {
-          preview.hidden = false;
-          preview.innerHTML = '<img src="' + esc(pendingPhoto.preview) + '" alt="预览">';
-        }
-        toast('照片准备好了（' + Math.round(res.blob.size / 1024) + 'KB），点保存就提交进仓库');
-      }).catch(function (err) {
-        toast(err.message || '这张照片用不了');
-      });
-      return true;
-    }
+  function handleChange() {
     return false;
   }
 

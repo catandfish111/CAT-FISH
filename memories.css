@@ -7,11 +7,11 @@ body.memories-open{overflow:hidden;}
 
 .memories-page{
   position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;
-  color:#2c5d70;overflow:hidden;
+  color:#50353f;overflow:hidden;
   background:
-    radial-gradient(620px 420px at 84% -4%, #eafaff 0%, rgba(234,250,255,0) 62%),
-    radial-gradient(520px 380px at 0% 38%, #fff1f5 0%, rgba(255,241,245,0) 60%),
-    linear-gradient(#f9feff, #eef9fd);
+    radial-gradient(620px 420px at 84% -4%, #fff1f5 0%, rgba(255,241,245,0) 62%),
+    radial-gradient(520px 380px at 0% 38%, #eef9fd 0%, rgba(238,249,253,0) 60%),
+    linear-gradient(#fffbfc, #fdf1f5);
 }
 .memories-page[hidden]{display:none;}
 
@@ -33,20 +33,20 @@ body.memories-open{overflow:hidden;}
   padding:env(safe-area-inset-top) 16px 0;
 }
 .mp-round,.mp-add{
-  width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.9);
-  background:rgba(255,255,255,.8);color:#4d7a86;font-size:20px;line-height:1;
+  width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.94);
+  background:rgba(255,255,255,.86);color:#6e4f5a;font-size:20px;line-height:1;
   display:grid;place-items:center;cursor:pointer;
-  box-shadow:0 4px 10px rgba(62,124,142,.08);
+  box-shadow:0 4px 12px rgba(154,88,110,.09);
   transition:transform .15s ease,background .15s ease;
 }
 .mp-add{
-  background:linear-gradient(135deg,#ef97ae,#e07893);border:none;color:#fff;font-size:23px;
-  box-shadow:0 8px 16px rgba(224,120,147,.30);
+  background:linear-gradient(135deg,#f396b1,#df6c8f);border:none;color:#fff;font-size:23px;
+  box-shadow:0 8px 18px rgba(223,108,143,.32);
 }
 .mp-round:active,.mp-add:active{transform:scale(.94);}
 .mp-title{text-align:center;}
-.mp-title b{display:block;font-size:16px;letter-spacing:.08em;color:#2c5d70;}
-.mp-title small{display:block;margin-top:2px;color:#a3b8bd;font-size:9px;letter-spacing:.16em;}
+.mp-title b{display:block;font-size:16px;letter-spacing:.08em;color:#50353f;}
+.mp-title small{display:block;margin-top:2px;color:#b498a1;font-size:9px;letter-spacing:.18em;}
 
 /* ---------------- 滚动区 ---------------- */
 .mp-scroll{
@@ -65,12 +65,12 @@ body.memories-open{overflow:hidden;}
 .mp-summary::before{width:150px;height:150px;right:-52px;top:-64px;background:radial-gradient(circle,#ffd7e2 0%,rgba(255,215,226,0) 70%);}
 .mp-summary::after{width:120px;height:120px;right:26px;bottom:-74px;background:radial-gradient(circle,#c9ecf7 0%,rgba(201,236,247,0) 70%);}
 .mp-eyebrow{margin:0 0 6px;color:#d96a88;font-size:9.5px;letter-spacing:.18em;}
-.mp-summary h2{margin:0 0 7px;font-size:19px;line-height:1.45;letter-spacing:.02em;color:#2c5d70;}
-.mp-sub{margin:0;color:#7f9aa1;font-size:11.5px;line-height:1.7;}
-.mp-stats{display:flex;gap:20px;margin-top:12px;padding-top:10px;border-top:1px dashed rgba(99,160,173,.2);}
+.mp-summary h2{margin:0 0 7px;font-size:19px;line-height:1.45;letter-spacing:.02em;color:#50353f;}
+.mp-sub{margin:0;color:#8c6e78;font-size:11.5px;line-height:1.7;}
+.mp-stats{display:flex;gap:20px;margin-top:12px;padding-top:10px;border-top:1px dashed rgba(214,154,172,.28);}
 .mp-stats span{display:flex;flex-direction:column;gap:2px;}
-.mp-stats b{font-size:17px;color:#2c5d70;letter-spacing:.02em;}
-.mp-stats small{color:#a3b8bd;font-size:9.5px;}
+.mp-stats b{font-size:17px;color:#50353f;letter-spacing:.02em;}
+.mp-stats small{color:#b498a1;font-size:9.5px;}
 
 /* ---------------- 筛选 / 视图 ---------------- */
 .mp-chips{display:flex;gap:8px;overflow-x:auto;padding:14px 0 4px;scrollbar-width:none;}
@@ -129,9 +129,9 @@ body.memories-open{overflow:hidden;}
   backdrop-filter:blur(6px);
 }
 .mp-card-body{padding:12px 14px 13px;}
-.mp-card-body h3{margin:0 0 5px;font-size:15px;line-height:1.5;font-weight:650;color:#2c5d70;}
+.mp-card-body h3{margin:0 0 5px;font-size:15px;line-height:1.5;font-weight:650;color:#50353f;}
 .mp-card-body p{
-  margin:0;color:#7f9aa1;font-size:12px;line-height:1.7;
+  margin:0;color:#8c6e78;font-size:12px;line-height:1.7;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
 .mp-card-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:9px;color:#a3b8bd;font-size:10px;}
