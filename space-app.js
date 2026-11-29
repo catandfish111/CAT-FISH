@@ -14,7 +14,42 @@
   var NOTE_HIDDEN_KEY = 'catfish-note-hidden-v1';
 
   /* ---------------- 内存镜像 ---------------- */
-  var DEFAULT_DECIDE = ['吃火锅', '去散步', '看电影', '喝奶茶', '一起做饭', '吃甜品'];
+  var LEGACY_DECIDE = ['吃火锅', '去散步', '看电影', '喝奶茶', '一起做饭', '吃甜品'];
+  var DEFAULT_DECIDE = [
+    /* 南京风景区与地标 */
+    '音乐台喂白鸽', '美龄宫走梧桐大道', '玄武湖租小黄鸭船', '解放门城墙看日落',
+    '老门东吃蒋有记锅贴', '秦淮河坐夜游画舫', '南京博物院逛民国馆', '南京眼吹江风看灯',
+    '鱼嘴湿地灯塔追日落', '鸡鸣寺前拍紫峰同框', '灵谷寺夏夜寻萤火虫', '燕子矶看长江滚滚',
+    '阅江楼登顶看江景', '栖霞山赏秋日红叶', '牛首山看佛顶宫穹顶', '紫金山坐索道上山',
+    '紫金山天文台看夕阳', '莫愁湖喂锦鲤散步', '绿博园看风车草坪', '瞻园夜游赏江南园林',
+    '甘熙宅第寻金陵古巷', '红山动物园看熊猫', '汤山泡一次暖暖私汤', '江心洲打卡粉黛草',
+    '朝天宫红墙拍合影', '愚园听雨逛亭台楼阁', '幕燕滨江看樱花大道', '滨江公园坐小火车',
+    '雨花台森林吸氧漫步', '浦口火车站拍复古照',
+    /* 南京网红店、美食与文艺打卡 */
+    '颐和路梧桐下Citywalk', '逛五台山先锋书店', '明瓦廊吃鸡蛋汉堡', '明瓦廊嗦一碗皮肚面',
+    '丰富路吃热乎糖芋苗', '逛德基艺术博物馆', 'Uniuni喝冠军手冲', '沈举人巷Newsroom喝咖啡',
+    '海豹蜀黎看高空日落', '金陵饭店55层下午茶', '逛陶谷新村买手小店', '二条商店淘可爱食器',
+    '艺术金陵红墙拍大片', '六朝博物馆看光影竹林', '科巷买一盒红豆元宵', '夫子庙吃鸭血粉丝汤',
+    '南湖东路复古街区探店', '百家湖坐摩天轮看夜景', '熙南里吃甜品听晚风', '大报恩寺看琉璃宝塔',
+    '银杏湖公园坐旋转木马', '欢乐谷一起坐过山车', '金牛湖大草坪野餐', '珍珠泉喂天鹅划竹筏',
+    '桦墅村骑行看稻田', '石塘竹海喝竹筒茶', '六合平山森林采茶', '1865创意园逛小店',
+    '锦创书城深夜看会儿书', '水木秦淮沿河夜跑', '逛大马路民国老街', '南艺后街淘黑胶手作',
+    '打卡巷子里的法式甜品', '花神湖看一次日落晚霞', '找一家安静清吧微醺',
+    /* 具体又有仪式感的小事 */
+    '互相给对方挑一套衣服', '逛一次超大进口超市', '去抓娃娃机抓一只公仔', '拍一组四格大头贴',
+    '挑一家猫咖一起撸猫', '在家开投影看老电影', '菜市场买菜回家煮火锅', '晚上骑共享单车兜风',
+    '互写一张手写明信片', '周末睡懒觉点早午餐', '去电玩城飙双人赛车', '一起拼一幅500片拼图',
+    '阳台吹风吃冰镇西瓜', '戴同一副耳机听歌', '去花鸟市场挑一盆绿植', '一起做手工银戒或陶艺',
+    '找深夜豆浆油条吃夜宵', '在江边长椅并排发呆', '挑战一次双人密室逃脱', '下雨天撑一把伞踩水',
+    '一起去滑冰场或轮滑', '去KTV唱两小时情歌', '互相拍一组胶片感写真', '逛一次热闹夜市小吃摊',
+    '叠一百颗幸运星放罐子', '早起看一次城市日出', '去书店给彼此挑一本书', '公园草坪铺野餐垫躺平',
+    '一起研究做一道拿手菜', '找家老字号吃广式早茶', '去汤泉馆吃水果躺平', '晚上牵手数路灯散步',
+    '一起整理相册洗十张照', '给彼此画Q版简笔头像', '坐一趟随机终点站公交'
+  ];
+  function isLegacyDecide(arr) {
+    if (!Array.isArray(arr) || arr.length !== LEGACY_DECIDE.length) return false;
+    return arr.every(function (x) { return LEGACY_DECIDE.indexOf(x) >= 0; });
+  }
   var MOOD_LIST = [
     ['✨', '开心'], ['💗', '想你'], ['🫂', '求抱抱'],
     ['☀️', '元气'], ['😴', '困困'], ['🍵', '摸鱼']
@@ -34,6 +69,7 @@
   var wishDraftCat = '日常';
   var noteDraftColor = 'yellow';
   var decidePicked = '';
+  var decideExpanded = false;
 
   function $(id) { return document.getElementById(id); }
   function esc(v) {
@@ -137,7 +173,7 @@
       lastMissBy: typeof mood.lastMissBy === 'string' ? mood.lastMissBy : '',
       lastMissAt: Number(mood.lastMissAt) || 0,
       moods: (mood.moods && typeof mood.moods === 'object') ? mood.moods : {},
-      decide: (Array.isArray(mood.decide) && mood.decide.length) ? mood.decide.slice() : DEFAULT_DECIDE.slice()
+      decide: (Array.isArray(mood.decide) && mood.decide.length && !isLegacyDecide(mood.decide)) ? mood.decide.slice() : DEFAULT_DECIDE.slice()
     };
   }
   function listOf(key) {
@@ -679,13 +715,21 @@
       '<button class="bubu-primary decide-spin-btn" type="button" data-decide-spin>✦ 帮我们选一个</button>' +
       (decidePicked ? '<button type="button" data-decide-wish>加入愿望清单</button>' : '') +
       '</div></div>';
-    html += '<div class="panel-inline-form" style="margin:14px 0 10px;"><input class="bubu-field" id="decideInput" type="text" maxlength="20" placeholder="加一个备选（如：看夜景）">' +
+    html += '<div class="panel-inline-form" style="margin:14px 0 10px;"><input class="bubu-field" id="decideInput" type="text" maxlength="24" placeholder="加一个备选（如：看夜景）">' +
       '<button class="bubu-primary" type="button" data-decide-add>添加</button></div>';
-    html += '<div class="decide-tags">';
-    opts.forEach(function (opt, idx) {
-      html += '<span class="decide-tag"><b>' + esc(opt) + '</b><button type="button" data-decide-del="' + idx + '" aria-label="删除">×</button></span>';
-    });
-    html += '</div>';
+    html += '<div class="decide-bar">' +
+      '<span>当前签筒共 ' + opts.length + ' 支签</span>' +
+      '<div class="decide-bar-btns">' +
+      '<button type="button" data-decide-toggle>' + (decideExpanded ? '收起签筒' : '查看全部签') + '</button>' +
+      '<button type="button" data-decide-reset>补充100签</button>' +
+      '</div></div>';
+    if (decideExpanded) {
+      html += '<div class="decide-tags">';
+      opts.forEach(function (opt, idx) {
+        html += '<span class="decide-tag"><b>' + esc(opt) + '</b><button type="button" data-decide-del="' + idx + '" aria-label="删除">×</button></span>';
+      });
+      html += '</div>';
+    }
     return html;
   }
 
@@ -797,13 +841,34 @@
       }).then(function () { toast('已把「' + decidePicked + '」加入愿望清单'); });
       return true;
     }
+    if (hit('[data-decide-toggle]')) {
+      decideExpanded = !decideExpanded;
+      renderPanel('decide', currentBody);
+      return true;
+    }
+    if (hit('[data-decide-reset]')) {
+      optimistic('mood', function (doc) {
+        var next = (doc && typeof doc === 'object') ? doc : {};
+        var cur = Array.isArray(next.decide) ? next.decide : [];
+        var merged = DEFAULT_DECIDE.slice();
+        cur.forEach(function (x) {
+          if (x && LEGACY_DECIDE.indexOf(x) < 0 && merged.indexOf(x) < 0) merged.push(x);
+        });
+        next.decide = merged;
+        return next;
+      }).then(function () {
+        toast('已补充 100 支精选约会签');
+        renderPanel('decide', currentBody);
+      });
+      return true;
+    }
     if (hit('[data-decide-add]')) {
       var di = $('decideInput');
       var dText = di ? di.value.trim() : '';
       if (!dText) { toast('先写一个备选项'); return true; }
       optimistic('mood', function (doc) {
         var next = (doc && typeof doc === 'object') ? doc : {};
-        var list = (Array.isArray(next.decide) && next.decide.length) ? next.decide.slice() : DEFAULT_DECIDE.slice();
+        var list = (Array.isArray(next.decide) && next.decide.length && !isLegacyDecide(next.decide)) ? next.decide.slice() : DEFAULT_DECIDE.slice();
         if (list.indexOf(dText) < 0) list.push(dText);
         next.decide = list;
         return next;
@@ -815,7 +880,7 @@
       var dIdx = Number(decDel.getAttribute('data-decide-del'));
       optimistic('mood', function (doc) {
         var next = (doc && typeof doc === 'object') ? doc : {};
-        var list = (Array.isArray(next.decide) && next.decide.length) ? next.decide.slice() : DEFAULT_DECIDE.slice();
+        var list = (Array.isArray(next.decide) && next.decide.length && !isLegacyDecide(next.decide)) ? next.decide.slice() : DEFAULT_DECIDE.slice();
         if (!isNaN(dIdx)) list.splice(dIdx, 1);
         next.decide = list;
         return next;
