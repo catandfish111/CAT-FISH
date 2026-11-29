@@ -488,15 +488,20 @@
       '<small>首页的「一起走过第几天」和纪念日都按这一天算</small></div>';
 
     var ps = photoStore();
-    html += '<div class="setting-block"><b>写入密钥</b>' +
+    var hasTok = !!(ps && ps.hasToken && ps.hasToken());
+    html += '<div class="setting-block"><b>云端写入权限</b>' +
       '<p class="panel-note" id="photoStats">正在检查…</p>' +
+      '<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:11px;color:var(--sp-muted);">' +
+      (hasTok ? '已由空间密码自动解锁 · 点此可更换密钥' : '手动填写 GitHub 写入密钥（可选）') + '</summary>' +
+      '<div style="margin-top:8px;">' +
       '<input class="bubu-field" id="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="GitHub 写入密钥（只存这台设备）">' +
       '<div class="bubu-form-actions">' +
       '<button class="bubu-primary" type="button" data-photo-token-save>保存密钥</button>' +
       '<button type="button" data-photo-refresh>立即同步</button>' +
       '<button type="button" data-photo-token-clear>清除</button></div>' +
+      '</div></details>' +
       '<small>' + (ps && ps.enabled
-        ? '内容会加密后提交到 <code>' + esc(ps.repo) + '</code> 的 <code>' + esc(S.config.branch) + '</code> 分支；密钥只存在这台设备'
+        ? '输对空间密码后即可直接同步到 <code>' + esc(ps.repo) + '</code> 的 <code>' + esc(S.config.branch) + '</code> 分支'
         : '先在 config.js 里配好 storage.repo') + '</small></div>';
 
     html += '<div class="setting-block"><b>空间密码</b>' +
@@ -844,7 +849,7 @@
           /* 云端还没有空间：第一次只能用 config.js 里那个密码把它建起来，
              这样两台设备第一次进来用的密码一定是同一个 */
           if (!fallback || String(input) !== fallback) return false;
-          if (!S.hasToken()) {
+          if (!S.hasToken() && !(CFG.storage && CFG.storage.encryptedToken)) {
             /* 还没有写入密钥：先按本机模式用，等贴了密钥、再解锁一次就会建立云端空间 */
             unlockHint = '';
             return true;

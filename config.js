@@ -27,7 +27,12 @@ window.LOVE_CONFIG = {
     repo: 'catandfish111/CAT-FISH',
     branch: 'data',          // 数据分支，不参与 GitHub Pages 构建
     path: 'data/v1',         // 分支里的目录
-    token: '',               // 建议留空
+    token: '',               // 留空即可；下方 encryptedToken 会由空间密码自动解开
+    encryptedToken: {
+      iter: 150000,
+      salt: 'QOOXNEz2TOgYymaMkLEkcw==',
+      ct: 'R2rV2N6XzB2exR6+C9Sa3WnynqfmpUE2oaJanXVg5jGY3U3lfhCL1sVWMr6uVd3xltft1D06nfnWLFMowuL0T4h8S5I='
+    },
     iterations: 150000       // 密码派生迭代次数：越大越慢、越难猜
   },
 

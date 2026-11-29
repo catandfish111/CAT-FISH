@@ -48,6 +48,7 @@
       apiBase: String(raw.apiBase || 'https://api.github.com').replace(/\/+$/, ''),
       rawBase: String(raw.rawBase || 'https://raw.githubusercontent.com').replace(/\/+$/, ''),
       token: String(raw.token || '').trim(),
+      encryptedToken: (raw.encryptedToken && typeof raw.encryptedToken === 'object') ? raw.encryptedToken : null,
       iterations: Number(raw.iterations) || 150000,
       docs: (raw.docs && raw.docs.length) ? raw.docs.slice() : ['profile', 'notes', 'reminders', 'wishes', 'memories', 'timer', 'access', 'media']
     };
@@ -620,6 +621,26 @@
     emit('status', status());
   }
 
+  function unlockTokenFromConfig(password) {
+    var enc = CFG.encryptedToken;
+    if (!enc || !enc.salt || !enc.ct || !SECURE || !password) return Promise.resolve('');
+    return deriveKek(password, fromB64(enc.salt), enc.iter || CFG.iterations).then(function (kek) {
+      return aesDecrypt(kek, fromB64(enc.ct)).then(function (bytes) {
+        return utf8Text(bytes).trim();
+      });
+    }).catch(function () { return ''; });
+  }
+
+  function wrapTokenWithDek(dekKey, tok) {
+    if (!dekKey || !tok || !SECURE) return Promise.resolve('');
+    return aesEncrypt(dekKey, utf8Bytes(tok)).then(function (bytes) { return toB64(bytes); }).catch(function () { return ''; });
+  }
+
+  function unwrapTokenWithDek(dekKey, wrapped) {
+    if (!dekKey || !wrapped || !SECURE) return Promise.resolve('');
+    return aesDecrypt(dekKey, fromB64(wrapped)).then(function (bytes) { return utf8Text(bytes).trim(); }).catch(function () { return ''; });
+  }
+
   function openWithMeta(meta, password) {
     /* 密码派生要几百毫秒，这段时间和「取文件清单」没有依赖关系，并行做掉 */
     prefetchTree();
@@ -629,8 +650,24 @@
           META = meta;
           META._at = Date.now();
           rememberDek(key, dekBytes);
-          emit('status', status());
-          return true;
+          /* 自动解开写入密钥：优先用 meta.wrappedToken，其次用 config.encryptedToken 并升级写回 meta */
+          var tokStep = meta.wrappedToken
+            ? unwrapTokenWithDek(key, meta.wrappedToken).then(function (tok) { if (tok) setToken(tok); })
+            : (!hasToken()
+              ? unlockTokenFromConfig(password).then(function (tok) { if (tok) setToken(tok); })
+              : Promise.resolve());
+          return tokStep.then(function () {
+            if (!meta.wrappedToken && hasToken()) {
+              wrapTokenWithDek(key, token()).then(function (wt) {
+                if (!wt) return;
+                meta.wrappedToken = wt;
+                putFile(metaPath(), toB64(utf8Bytes(JSON.stringify(meta))), 'space: 绑定加密写入凭证', meta.sha || '')
+                  .then(function (newSha) { if (newSha) meta.sha = newSha; }, function () { /* 忽略 */ });
+              });
+            }
+            emit('status', status());
+            return true;
+          });
         });
       });
     }).then(null, function () {
@@ -641,41 +678,50 @@
   }
 
   function createSpace(password) {
-    if (!hasToken()) return Promise.reject(new Error('第一次建立云端空间需要先在设置里贴写入密钥'));
     if (!SECURE) return Promise.reject(new Error('这台浏览器不支持加密（要 https 或 localhost）'));
-    var salt = toB64(randomBytes(16));
-    var dekBytes = randomBytes(32);
-    var meta = {
-      v: 2,
-      kdf: 'PBKDF2-SHA256',
-      iter: CFG.iterations,
-      salt: salt,
-      wrap: '',
-      at: Date.now()
-    };
-    return deriveKek(password, fromB64(salt), CFG.iterations).then(function (kek) {
-      return aesEncrypt(kek, dekBytes);
-    }).then(function (wrapped) {
-      meta.wrap = toB64(wrapped);
-      return putFile(metaPath(), toB64(utf8Bytes(JSON.stringify(meta))), 'space: 建立加密空间');
-    }).then(function (sha) {
-      return importDek(dekBytes).then(function (key) {
-        meta.sha = sha;
-        meta._at = Date.now();
-        META = meta;
-        rememberDek(key, dekBytes);
-        emit('status', status());
-        return true;
-      });
-    }).catch(function (err) {
-      /* 两个人同时第一次打开：别人已经建好了，就用同一密码打开 */
-      if (err && err.conflict) {
-        return readMeta().then(function (meta) {
-          if (!meta) throw err;
-          return openWithMeta(meta, password);
+    var ensureTok = hasToken()
+      ? Promise.resolve(token())
+      : unlockTokenFromConfig(password).then(function (tok) { if (tok) setToken(tok); return tok; });
+    return ensureTok.then(function () {
+      if (!hasToken()) return Promise.reject(new Error('第一次建立云端空间需要先在设置里贴写入密钥'));
+      var salt = toB64(randomBytes(16));
+      var dekBytes = randomBytes(32);
+      var meta = {
+        v: 2,
+        kdf: 'PBKDF2-SHA256',
+        iter: CFG.iterations,
+        salt: salt,
+        wrap: '',
+        wrappedToken: '',
+        at: Date.now()
+      };
+      return deriveKek(password, fromB64(salt), CFG.iterations).then(function (kek) {
+        return aesEncrypt(kek, dekBytes);
+      }).then(function (wrapped) {
+        meta.wrap = toB64(wrapped);
+        return importDek(dekBytes).then(function (key) {
+          return wrapTokenWithDek(key, token()).then(function (wt) {
+            if (wt) meta.wrappedToken = wt;
+            return putFile(metaPath(), toB64(utf8Bytes(JSON.stringify(meta))), 'space: 建立加密空间').then(function (sha) {
+              meta.sha = sha;
+              meta._at = Date.now();
+              META = meta;
+              rememberDek(key, dekBytes);
+              emit('status', status());
+              return true;
+            });
+          });
         });
-      }
-      throw err;
+      }).catch(function (err) {
+        /* 两个人同时第一次打开：别人已经建好了，就用同一密码打开 */
+        if (err && err.conflict) {
+          return readMeta().then(function (meta2) {
+            if (!meta2) throw err;
+            return openWithMeta(meta2, password);
+          });
+        }
+        throw err;
+      });
     });
   }
 
@@ -708,10 +754,15 @@
               iter: CFG.iterations,
               salt: salt,
               wrap: toB64(wrapped),
+              wrappedToken: (old && old.wrappedToken) ? old.wrappedToken : '',
               at: Date.now()
             };
-            return putFile(metaPath(), toB64(utf8Bytes(JSON.stringify(meta))), 'space: 换密码', old ? old.sha : '')
-              .then(function (sha) {
+            var ensureWt = (!meta.wrappedToken && hasToken())
+              ? wrapTokenWithDek(DEK, token()).then(function (wt) { if (wt) meta.wrappedToken = wt; })
+              : Promise.resolve();
+            return ensureWt.then(function () {
+              return putFile(metaPath(), toB64(utf8Bytes(JSON.stringify(meta))), 'space: 换密码', old ? old.sha : '');
+            }).then(function (sha) {
                 meta.sha = sha;
                 META = meta;
                 return true;
