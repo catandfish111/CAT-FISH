@@ -30,13 +30,31 @@
   background-position:0% 0%;
   filter:drop-shadow(0 6px 10px rgba(132,72,94,.14));
   pointer-events:none;
-  transition:transform .18s ease;
+  transform-origin:50% 92%;
+  transition:transform .22s cubic-bezier(.22,.85,.32,1);
 }
 .baby-pet.is-night .bp-sprite{
   background-image:url("assets/pet/bubu-night.webp");
 }
 .baby-pet.is-flip .bp-sprite{
   transform:scaleX(-1);
+}
+.baby-pet.is-jump .bp-sprite{
+  animation:bpHop .58s cubic-bezier(.25,.85,.35,1) infinite;
+}
+.baby-pet.is-clap .bp-sprite,
+.baby-pet.is-wave .bp-sprite{
+  animation:bpSway .7s ease-in-out infinite alternate;
+}
+@keyframes bpHop{
+  0%,100%{transform:translateY(0) scale(1,1);}
+  20%{transform:translateY(2px) scale(1.05,.94);}
+  50%{transform:translateY(-10px) scale(.97,1.04);}
+  85%{transform:translateY(1px) scale(1.03,.97);}
+}
+@keyframes bpSway{
+  from{transform:translateY(0) rotate(-2deg);}
+  to{transform:translateY(-3px) rotate(2deg);}
 }
 
 /* ---------- 拖动 ---------- */

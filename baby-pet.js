@@ -1,9 +1,9 @@
 ﻿/* ============================================================
    小布布 · 软萌互动桌宠
    ------------------------------------------------------------
-   · 使用透明 WebP 序列帧（assets/pet/bubu-sheet.webp / bubu-night.webp）
-   · 支持待机眨眼、夜间枕头睡觉、9 套动作、自动散步、喂食/哄睡菜单
-   · 支持拖拽与本机位置记忆
+   · 60fps requestAnimationFrame 驱动透明 WebP 序列帧
+   · 支持动作队列串联（Combo 连招）、多周循环、平滑物理起伏与自主溜达
+   · 支持喂食 / 跳舞 / 散步 / 哄睡 / 换动作 / 拖拽位置记忆
    ============================================================ */
 (function (global) {
   'use strict';
@@ -11,29 +11,46 @@
   var POS_KEY = 'catfish-baby-pos-v1';
   var MOOD_KEY = 'catfish-baby-mood-v1';
 
-  /* 8 列 × 11 行精灵图动作定义 */
+  /* 8 列 × 11 行精灵图基础动作 */
   var ANIMS = {
-    idle:  { row: 0, frames: 7, fps: 5,  loop: true },
-    walk:  { row: 1, frames: 8, fps: 10, loop: true },
-    run:   { row: 2, frames: 8, fps: 12, loop: true },
-    wave:  { row: 3, frames: 4, fps: 7,  loop: false },
-    jump:  { row: 4, frames: 5, fps: 8,  loop: false },
-    think: { row: 5, frames: 8, fps: 8,  loop: false },
-    clap:  { row: 6, frames: 6, fps: 9,  loop: false },
-    work:  { row: 7, frames: 6, fps: 8,  loop: false },
-    read:  { row: 8, frames: 6, fps: 8,  loop: false },
-    spin:  { row: 9, frames: 8, fps: 10, loop: false },
-    peek:  { row: 10, frames: 8, fps: 9, loop: false }
+    idle:  { row: 0, frames: 7, fps: 6,  loop: true },
+    walk:  { row: 1, frames: 8, fps: 12, loop: true },
+    run:   { row: 2, frames: 8, fps: 14, loop: true },
+    wave:  { row: 3, frames: 4, fps: 9,  loop: true },
+    jump:  { row: 4, frames: 5, fps: 10, loop: true },
+    think: { row: 5, frames: 8, fps: 10, loop: true },
+    clap:  { row: 6, frames: 6, fps: 11, loop: true },
+    work:  { row: 7, frames: 6, fps: 10, loop: true },
+    read:  { row: 8, frames: 6, fps: 10, loop: true },
+    spin:  { row: 9, frames: 8, fps: 12, loop: true },
+    peek:  { row: 10, frames: 8, fps: 11, loop: true }
   };
 
-  var TAP_POOL = ['wave', 'jump', 'clap', 'think', 'spin', 'peek', 'read', 'work'];
+  /* 14 种动作与连贯组合 */
+  var ACTIONS = [
+    { name: 'wave',  seq: [{ anim: 'wave', ms: 1600 }] },
+    { name: 'jump',  seq: [{ anim: 'jump', ms: 1600 }] },
+    { name: 'clap',  seq: [{ anim: 'clap', ms: 1700 }] },
+    { name: 'think', seq: [{ anim: 'think', ms: 1900 }] },
+    { name: 'spin',  seq: [{ anim: 'spin', ms: 1600 }] },
+    { name: 'peek',  seq: [{ anim: 'peek', ms: 1800 }] },
+    { name: 'read',  seq: [{ anim: 'read', ms: 1800 }] },
+    { name: 'work',  seq: [{ anim: 'work', ms: 1800 }] },
+    { name: 'dance', seq: [{ anim: 'jump', ms: 900 }, { anim: 'clap', ms: 1100 }, { anim: 'spin', ms: 950 }] },
+    { name: 'cheer', seq: [{ anim: 'wave', ms: 900 }, { anim: 'jump', ms: 900 }, { anim: 'clap', ms: 1000 }] },
+    { name: 'study', seq: [{ anim: 'read', ms: 1100 }, { anim: 'think', ms: 1100 }, { anim: 'work', ms: 1100 }] },
+    { name: 'peekaboo', seq: [{ anim: 'peek', ms: 1100 }, { anim: 'spin', ms: 850 }, { anim: 'wave', ms: 900 }] },
+    { name: 'dash',  move: 'run', ms: 2200, then: [{ anim: 'jump', ms: 750 }, { anim: 'wave', ms: 850 }] },
+    { name: 'stroll', move: 'walk', ms: 2800, then: [{ anim: 'clap', ms: 900 }] }
+  ];
 
   var LINES = {
     tap: ['嘿嘿，摸摸头～', '布布在这里！', '抱抱～', '今天也要开心呀', '贴贴！', '好喜欢你们', '摇摇晃晃～', '咕噜咕噜'],
     feed: ['真好吃！幸福～', '再来一口！', '吃饱饱，元气满满', '谢谢投喂 ♡'],
+    dance: ['啦啦啦，跳支舞～', '看我的连环动作！', '转个圈圈～'],
     sleep: ['晚安呀，做个好梦', '呼…zzZ…', '盖好小被子'],
     wake: ['早安！伸个懒腰', '睡饱啦，精神百倍！'],
-    walk: ['出来散个步～', '溜达溜达', '看我走得稳不稳'],
+    walk: ['出来散个步～', '溜达溜达', '跑起来咯！'],
     drag: ['飞起来啦～', '晕呼呼…', '轻轻放我下来嘛'],
     day: ['布布会乖乖等你们', '记得多喝水呀', '想和你们一起出去玩', '今天有想我吗？'],
     night: ['夜深了，早点休息哦', '呼……困困', '晚安，小鱼和小猫']
@@ -53,18 +70,22 @@
     suppressClickUntil: 0,
     longTimer: 0,
     longFired: false,
+    actionName: 'idle',
     anim: 'idle',
     frame: 0,
     lastFrameAt: 0,
-    animUntil: 0,
+    stepUntil: 0,
+    queue: [],
     sleeping: false,
-    walking: false,
+    moving: false,
+    moveSpeed: 1.4,
     walkDir: 1,
-    walkUntil: 0,
     lastLine: '',
+    nextAutoAt: Date.now() + 26000,
     nextTalkAt: Date.now() + 90000,
     bubbleTimer: 0,
     mood: 80,
+    rafId: 0,
     inited: false
   };
 
@@ -89,29 +110,82 @@
     sprite.style.backgroundPosition = x.toFixed(4) + '% ' + y.toFixed(4) + '%';
   }
 
-  function playAnim(name, durationMs) {
-    if (!ANIMS[name]) name = 'idle';
-    state.anim = name;
-    state.frame = 0;
-    state.lastFrameAt = Date.now();
-    state.animUntil = durationMs ? (Date.now() + durationMs) : 0;
-    if (root) {
-      root.className = 'baby-pet' +
-        (state.sleeping ? ' is-night' : '') +
-        (state.walkDir < 0 ? ' is-flip' : '') +
-        (name !== 'idle' ? ' is-' + name : '');
+  function syncClasses() {
+    if (!root) return;
+    root.className = 'baby-pet' +
+      (state.sleeping ? ' is-night' : '') +
+      (state.walkDir < 0 ? ' is-flip' : '') +
+      (state.actionName && state.actionName !== 'idle' ? ' is-' + state.actionName : '') +
+      (state.anim !== 'idle' && state.anim !== state.actionName ? ' is-' + state.anim : '');
+  }
+
+  function startStep(step) {
+    if (!step) {
+      state.actionName = 'idle';
+      state.anim = 'idle';
+      state.moving = false;
+      state.walkDir = 1;
+      state.stepUntil = 0;
+      state.frame = 0;
+      state.lastFrameAt = performance.now();
+      syncClasses();
+      applyFrame(0, 0);
+      return;
     }
-    applyFrame(ANIMS[name].row, 0);
+    var animName = step.anim || 'idle';
+    if (!ANIMS[animName]) animName = 'idle';
+    state.anim = animName;
+    state.frame = 0;
+    state.lastFrameAt = performance.now();
+    state.stepUntil = step.ms ? (performance.now() + step.ms) : 0;
+    state.moving = !!step.move;
+    state.moveSpeed = step.speed || 1.4;
+    if (state.moving && !state.pos && spaceHome) {
+      var hr = spaceHome.getBoundingClientRect();
+      var pr = root.getBoundingClientRect();
+      state.pos = { left: pr.left - hr.left, top: pr.top - hr.top };
+    }
+    syncClasses();
+    applyFrame(ANIMS[animName].row, 0);
+  }
+
+  function playAction(actionObj) {
+    if (!actionObj) return;
+    state.sleeping = false;
+    state.actionName = actionObj.name || 'wave';
+    var q = [];
+    if (actionObj.move) {
+      state.walkDir = Math.random() < 0.5 ? 1 : -1;
+      q.push({ anim: actionObj.move, move: true, speed: actionObj.move === 'run' ? 2.4 : 1.35, ms: actionObj.ms || 2400 });
+      if (actionObj.then) q = q.concat(actionObj.then);
+    } else if (actionObj.seq && actionObj.seq.length) {
+      state.walkDir = 1;
+      q = actionObj.seq.slice();
+    }
+    state.queue = q;
+    startStep(state.queue.shift());
+  }
+
+  function playByName(name) {
+    for (var i = 0; i < ACTIONS.length; i++) {
+      if (ACTIONS[i].name === name) { playAction(ACTIONS[i]); return; }
+    }
+    playAction(ACTIONS[0]);
   }
 
   function setSleeping(on) {
     state.sleeping = !!on;
+    state.queue = [];
+    state.moving = false;
+    state.walkDir = 1;
     if (state.sleeping) {
-      state.walking = false;
-      state.walkDir = 1;
-      playAnim('idle', 0);
+      state.actionName = 'idle';
+      state.anim = 'idle';
+      state.stepUntil = 0;
+      syncClasses();
+      applyFrame(0, 0);
     } else {
-      playAnim('jump', 1200);
+      playByName('cheer');
     }
   }
 
@@ -174,46 +248,28 @@
     root.style.top = state.pos.top + 'px';
   }
 
-  function startWalk() {
-    if (!root || !spaceHome) return;
-    state.sleeping = false;
-    state.walking = true;
-    state.walkDir = Math.random() < 0.5 ? 1 : -1;
-    state.walkUntil = Date.now() + 3400;
-    if (!state.pos) {
-      var hr = spaceHome.getBoundingClientRect();
-      var pr = root.getBoundingClientRect();
-      state.pos = { left: pr.left - hr.left, top: pr.top - hr.top };
-    }
-    playAnim('walk', 3400);
-    say(pick(LINES.walk), 2200);
-  }
-
-  /* ---------------- 主循环（序列帧 + 散步） ---------------- */
-  function tick() {
-    var now = Date.now();
+  /* ---------------- 60fps 主循环 ---------------- */
+  function loop(now) {
+    state.rafId = global.requestAnimationFrame(loop);
     if (!root || !phaseIsSpace()) return;
 
-    /* 散步位移 */
-    if (state.walking && state.pos && spaceHome) {
-      if (now >= state.walkUntil || state.drag) {
-        state.walking = false;
-        state.walkDir = 1;
-        playAnim('idle', 0);
-      } else {
-        var hr = spaceHome.getBoundingClientRect();
-        var maxL = Math.max(8, hr.width - 96);
-        state.pos.left += state.walkDir * 1.4;
-        if (state.pos.left <= 8) { state.pos.left = 8; state.walkDir = 1; }
-        if (state.pos.left >= maxL) { state.pos.left = maxL; state.walkDir = -1; }
-        applyPos();
-      }
+    /* 平滑行走/奔跑位移 */
+    if (state.moving && state.pos && spaceHome && !state.drag) {
+      var hr = spaceHome.getBoundingClientRect();
+      var maxL = Math.max(8, hr.width - 96);
+      state.pos.left += state.walkDir * state.moveSpeed;
+      if (state.pos.left <= 8) { state.pos.left = 8; state.walkDir = 1; syncClasses(); }
+      if (state.pos.left >= maxL) { state.pos.left = maxL; state.walkDir = -1; syncClasses(); }
+      applyPos();
     }
 
-    /* 动作到期回待机 */
-    if (state.anim !== 'idle' && state.animUntil && now >= state.animUntil) {
-      state.walkDir = 1;
-      playAnim('idle', 0);
+    /* 当前动作段结束 → 无缝衔接下一段或回待机 */
+    if (state.stepUntil && now >= state.stepUntil) {
+      if (state.queue.length) {
+        startStep(state.queue.shift());
+      } else {
+        startStep(null);
+      }
     }
 
     /* 推进精灵帧 */
@@ -221,32 +277,26 @@
     var stepMs = 1000 / cfg.fps;
     if (now - state.lastFrameAt >= stepMs) {
       state.lastFrameAt = now;
-      state.frame += 1;
-      if (state.frame >= cfg.frames) {
-        if (cfg.loop) {
-          state.frame = 0;
-        } else {
-          state.frame = 0;
-          state.walkDir = 1;
-          playAnim('idle', 0);
-        }
-      }
+      state.frame = (state.frame + 1) % cfg.frames;
       applyFrame(cfg.row, state.frame);
     }
 
-    /* 夜间空闲自动入睡 */
-    if (!state.sleeping && isNightHour() && state.anim === 'idle' && !state.drag && Math.random() < 0.004) {
-      setSleeping(true);
+    var wallNow = Date.now();
+    /* 待机自主小动作（保持生动感，不吵不闹） */
+    if (!state.sleeping && state.anim === 'idle' && !state.drag && wallNow >= state.nextAutoAt) {
+      state.nextAutoAt = wallNow + rand(22000, 38000);
+      if (isNightHour()) {
+        setSleeping(true);
+      } else {
+        playAction(pick(ACTIONS));
+      }
     }
 
     /* 低频随机自言自语 */
-    if (now >= state.nextTalkAt && !document.hidden && !state.drag) {
-      state.nextTalkAt = now + rand(110000, 210000);
-      if (state.sleeping) {
-        emitBits('zzz', 2);
-      } else {
-        say(pick(isNightHour() ? LINES.night : LINES.day), 3000);
-      }
+    if (wallNow >= state.nextTalkAt && !document.hidden && !state.drag) {
+      state.nextTalkAt = wallNow + rand(110000, 210000);
+      if (state.sleeping) emitBits('zzz', 2);
+      else say(pick(isNightHour() ? LINES.night : LINES.day), 3000);
     }
   }
 
@@ -259,8 +309,8 @@
       say(pick(LINES.wake), 2600);
       return;
     }
-    var next = pick(TAP_POOL);
-    playAnim(next, 1400);
+    var act = pick(ACTIONS);
+    playAction(act);
     emitBits(Math.random() < 0.35 ? 'spark' : 'heart', 3);
     say(pick(LINES.tap), 2400);
   }
@@ -268,12 +318,15 @@
   function handleMenuAction(act) {
     toggleMenu(false);
     if (act === 'feed') {
-      state.sleeping = false;
       state.mood = Math.min(100, state.mood + 10);
       try { global.localStorage.setItem(MOOD_KEY, String(state.mood)); } catch (e) { /* 忽略 */ }
-      playAnim('clap', 1400);
+      playByName('cheer');
       emitBits('heart', 4);
       say(pick(LINES.feed), 2600);
+    } else if (act === 'dance') {
+      playByName('dance');
+      emitBits('spark', 4);
+      say(pick(LINES.dance), 2600);
     } else if (act === 'sleep') {
       if (state.sleeping) {
         setSleeping(false);
@@ -284,10 +337,10 @@
         say(pick(LINES.sleep), 2600);
       }
     } else if (act === 'walk') {
-      startWalk();
+      playByName(Math.random() < 0.5 ? 'stroll' : 'dash');
+      say(pick(LINES.walk), 2200);
     } else if (act === 'act') {
-      state.sleeping = false;
-      playAnim(pick(TAP_POOL), 1500);
+      playAction(pick(ACTIONS));
       emitBits('spark', 3);
     }
   }
@@ -324,11 +377,17 @@
       if (!state.moved && Math.hypot(dx, dy) < 6) return;
       clearTimeout(state.longTimer);
       state.moved = true;
-      state.walking = false;
+      state.moving = false;
+      state.queue = [];
       toggleMenu(false);
       root.classList.remove('is-hold');
       root.classList.add('is-dragging');
-      if (state.anim !== 'jump') playAnim('jump', 0);
+      if (state.anim !== 'jump') {
+        state.actionName = 'jump';
+        state.anim = 'jump';
+        state.stepUntil = 0;
+        syncClasses();
+      }
       var tilt = Math.max(-10, Math.min(10, (e.clientX - d.lx) * 0.7));
       d.lx = e.clientX;
       root.style.setProperty('--bp-tilt', tilt.toFixed(1) + 'deg');
@@ -346,7 +405,7 @@
       if (state.moved) {
         state.suppressClickUntil = Date.now() + 300;
         savePos();
-        playAnim('idle', 0);
+        startStep(null);
         say(pick(LINES.drag), 2000);
       }
     }
@@ -394,6 +453,7 @@
       '<span class="bp-bubble" aria-live="polite"></span>',
       '<div class="bp-menu" hidden role="menu" aria-label="小布布互动">',
       '  <button type="button" data-bp-act="feed">喂食</button>',
+      '  <button type="button" data-bp-act="dance">跳舞</button>',
       '  <button type="button" data-bp-act="walk">散步</button>',
       '  <button type="button" data-bp-act="sleep">睡觉</button>',
       '  <button type="button" data-bp-act="act">换动作</button>',
@@ -412,11 +472,11 @@
     state.pos = loadPos();
     if (state.pos) applyPos();
     if (isNightHour()) state.sleeping = true;
-    playAnim('idle', 0);
+    startStep(null);
 
     bindEvents();
     global.addEventListener('resize', applyPos);
-    setInterval(tick, 40);
+    state.rafId = global.requestAnimationFrame(loop);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
