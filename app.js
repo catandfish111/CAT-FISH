@@ -33,6 +33,37 @@
   }
 
   var CFG = merge(DEFAULTS, window.LOVE_CONFIG);
+
+  /* ---------------- 自动检查新版页面（防微信/浏览器强缓存） ---------------- */
+  (function setupVersionCheck() {
+    var meta = document.querySelector('meta[name="app-version"]');
+    var localVer = meta ? meta.getAttribute('content') : '';
+    if (!localVer || !window.fetch || location.protocol === 'file:') return;
+    var checking = false;
+    function checkUpdate() {
+      if (checking) return;
+      checking = true;
+      fetch('index.html?t=' + Date.now(), { cache: 'no-store' }).then(function (res) {
+        return res.ok ? res.text() : '';
+      }).then(function (html) {
+        checking = false;
+        if (!html) return;
+        var m = html.match(/<meta\s+name=["']app-version["']\s+content=["']([^"']+)["']/i);
+        var remoteVer = m ? m[1] : '';
+        if (!remoteVer || remoteVer === localVer) return;
+        try {
+          if (sessionStorage.getItem('catfish-reloaded-ver') === remoteVer) return;
+          sessionStorage.setItem('catfish-reloaded-ver', remoteVer);
+        } catch (e) { /* 忽略 */ }
+        location.replace(location.pathname + '?v=' + encodeURIComponent(remoteVer) + (location.hash || ''));
+      }).catch(function () { checking = false; });
+    }
+    setTimeout(checkUpdate, 1800);
+    document.addEventListener('visibilitychange', function () {
+      var appEl = document.getElementById('app');
+      if (!document.hidden && (!appEl || appEl.dataset.phase === 'space')) checkUpdate();
+    });
+  })();
   var REDUCED = false;
   try { REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
   catch (e) { REDUCED = false; }
