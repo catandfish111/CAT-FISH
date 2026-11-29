@@ -9,9 +9,9 @@ body.memories-open{overflow:hidden;}
   position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;
   color:#50353f;overflow:hidden;
   background:
-    radial-gradient(620px 420px at 84% -4%, #fff1f5 0%, rgba(255,241,245,0) 62%),
-    radial-gradient(520px 380px at 0% 38%, #eef9fd 0%, rgba(238,249,253,0) 60%),
-    linear-gradient(#fffbfc, #fdf1f5);
+    radial-gradient(620px 420px at 84% -4%, #eafaff 0%, rgba(234,250,255,0) 62%),
+    radial-gradient(520px 380px at 0% 38%, #fff1f5 0%, rgba(255,241,245,0) 60%),
+    linear-gradient(#f9feff, #eef9fd);
 }
 .memories-page[hidden]{display:none;}
 
