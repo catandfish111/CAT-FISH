@@ -571,8 +571,20 @@
       if (typeof SpaceApp !== 'undefined') SpaceApp.handleClick(e, wishesPage);
     });
     if (settingsPage) settingsPage.addEventListener('click', function (e) {
+      var drBtn = e.target && e.target.closest ? e.target.closest('[data-open-drawer]') : null;
+      if (drBtn) { openDrawer(drBtn.getAttribute('data-open-drawer')); return; }
       if (typeof SpaceApp !== 'undefined') SpaceApp.handleClick(e, settingsPage);
     });
+    var statMs = document.getElementById('statMilestone');
+    if (statMs && statMs.parentNode) {
+      statMs.parentNode.style.cursor = 'pointer';
+      statMs.parentNode.addEventListener('click', function () { window.SpaceRouter.go('settings'); });
+    }
+    var statMem = document.getElementById('statMemory');
+    if (statMem && statMem.parentNode) {
+      statMem.parentNode.style.cursor = 'pointer';
+      statMem.parentNode.addEventListener('click', function () { if (window.Memories) window.Memories.open(); });
+    }
     window.SpaceRouter.dispatch();
   }
 

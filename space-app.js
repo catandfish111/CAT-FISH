@@ -23,6 +23,9 @@
 
   var currentPanel = '';
   var currentBody = null;
+  var wishFilter = 'all';
+  var wishDraftCat = '日常';
+  var noteDraftColor = 'yellow';
 
   function $(id) { return document.getElementById(id); }
   function esc(v) {
@@ -173,6 +176,7 @@
       return;
     }
     textEl.textContent = note.text;
+    widget.setAttribute('data-color', note.color || 'yellow');
     widget.hidden = false;
   }
   function hideHomeNote() {
@@ -358,34 +362,71 @@
       '<div class="wish-progress-top"><b>想和你一起做的事</b><span>' + done + ' / ' + total + ' 已实现</span></div>' +
       '<div class="wish-progress-bar"><div class="wish-progress-fill" style="width:' + pct + '%"></div></div>' +
       '</div>';
-    html += '<div class="panel-inline-form" style="margin-bottom:14px;"><input class="bubu-field" id="wishInput" type="text" maxlength="60" placeholder="写一件想一起做的小事">' +
-      '<button class="bubu-primary" type="button" data-wish-add>加上</button></div>';
+    html += '<div class="wish-compose"><div class="panel-inline-form"><input class="bubu-field" id="wishInput" type="text" maxlength="60" placeholder="写一件想一起做的小事">' +
+      '<button class="bubu-primary" type="button" data-wish-add>加上</button></div>' +
+      '<div class="wish-cats">' +
+      ['日常', '去玩', '美食'].map(function (c) {
+        return '<button type="button" class="wish-cat-pill' + (wishDraftCat === c ? ' is-on' : '') + '" data-wish-cat="' + c + '">' + c + '</button>';
+      }).join('') +
+      '</div></div>';
+
+    var counts = { all: total, '去玩': 0, '美食': 0, '日常': 0, done: done };
+    state.wishes.forEach(function (w) {
+      var c = w.cat || '日常';
+      if (counts[c] !== undefined) counts[c] += 1;
+    });
+    html += '<div class="wish-filters">' +
+      [['all', '全部'], ['去玩', '去玩'], ['美食', '美食'], ['日常', '日常'], ['done', '已实现']].map(function (pair) {
+        return '<button type="button" class="wish-filter-chip' + (wishFilter === pair[0] ? ' is-on' : '') + '" data-wish-filter="' + pair[0] + '">' + pair[1] + ' <b>' + counts[pair[0]] + '</b></button>';
+      }).join('') +
+      '</div>';
+
     if (!total) {
       html += empty('✦', '清单还是空的', '「去看一次海」「学会做那道菜」，随便写一件。');
     } else {
-      var items = state.wishes.slice().sort(function (a, b) {
+      var items = state.wishes.filter(function (w) {
+        if (wishFilter === 'all') return true;
+        if (wishFilter === 'done') return !!w.done;
+        return (w.cat || '日常') === wishFilter;
+      }).sort(function (a, b) {
         if (!!a.done !== !!b.done) return a.done ? 1 : -1;
         return (b.at || 0) - (a.at || 0);
       });
-      html += '<ul class="wish-list">';
-      items.forEach(function (item) {
-        html += '<li class="wish-row' + (item.done ? ' is-done' : '') + '">' +
-          '<button class="wish-check" type="button" data-wish-toggle="' + esc(item.id) + '" aria-label="标记完成">' + (item.done ? '✓' : '') + '</button>' +
-          '<span class="wish-text">' + esc(item.text) + '</span>' +
-          '<small class="wish-by">' + esc(item.done ? (identityLabel(item.doneBy) || identityLabel(item.by)) : identityLabel(item.by)) + '</small>' +
-          '<button class="panel-del" type="button" data-wish-del="' + esc(item.id) + '" aria-label="删除">×</button>' +
-          '</li>';
-      });
-      html += '</ul>';
+      if (!items.length) {
+        html += empty('✦', '这一类还没有愿望', '切回「全部」看看，或者先写一个。');
+      } else {
+        html += '<ul class="wish-list">';
+        items.forEach(function (item) {
+          var cat = item.cat || '日常';
+          html += '<li class="wish-row' + (item.done ? ' is-done' : '') + '">' +
+            '<button class="wish-check" type="button" data-wish-toggle="' + esc(item.id) + '" aria-label="标记完成">' + (item.done ? '✓' : '') + '</button>' +
+            '<div class="wish-main"><span class="wish-text">' + esc(item.text) + '</span>' +
+            '<div class="wish-meta"><span class="wish-badge">' + esc(cat) + '</span>' +
+            '<small class="wish-by">' + esc(item.done ? ((identityLabel(item.doneBy) || identityLabel(item.by)) + ' · 已实现') : (identityLabel(item.by) + (item.at ? ' · ' + when(item.at) : ''))) + '</small></div></div>' +
+            (item.done ? '<button class="wish-mem-btn" type="button" data-wish-to-memory="' + esc(item.text) + '" title="记进回忆">记回忆</button>' : '') +
+            '<button class="panel-del" type="button" data-wish-del="' + esc(item.id) + '" aria-label="删除">×</button>' +
+            '</li>';
+        });
+        html += '</ul>';
+      }
     }
     return html;
   }
 
   function renderNotes() {
     var html = intro('便签', '写下的便签会立刻出现在对方的首页');
-    html += '<textarea class="bubu-field bubu-note-field" id="noteInput" rows="4" maxlength="200" placeholder="写下今天想说的话……"></textarea>' +
+    html += '<div class="note-compose"><textarea class="bubu-field bubu-note-field" id="noteInput" rows="4" maxlength="200" placeholder="写下今天想说的话……"></textarea>' +
+      '<div class="note-quick-bar"><div class="note-colors">' +
+      [['yellow', '奶油黄'], ['pink', '樱花粉'], ['blue', '晴空蓝'], ['mint', '薄荷绿']].map(function (c) {
+        return '<button type="button" class="note-color-dot note-c-' + c[0] + (noteDraftColor === c[0] ? ' is-on' : '') + '" data-note-color="' + c[0] + '" title="' + c[1] + '" aria-label="' + c[1] + '"></button>';
+      }).join('') +
+      '</div><div class="note-moods">' +
+      ['想你', '早安', '晚安', '抱抱'].map(function (m) {
+        return '<button type="button" class="note-mood-btn" data-note-mood="' + m + '">' + m + '</button>';
+      }).join('') +
+      '</div></div>' +
       '<div class="bubu-form-actions"><button class="bubu-primary" type="button" data-note-save>贴到首页</button>' +
-      '<span class="panel-count">共 <b>' + state.notes.length + '</b> 张</span></div>';
+      '<span class="panel-count">共 <b>' + state.notes.length + '</b> 张</span></div></div>';
     if (!state.notes.length) {
       html += empty('✎', '还没有便签', '第一张便签贴在首页，对方一进来就能看见。');
     } else {
@@ -395,7 +436,8 @@
       });
       html += '<ul class="note-list">';
       items.forEach(function (item) {
-        html += '<li class="note-row' + (item.pin ? ' is-pinned' : '') + '">' +
+        var c = item.color || 'yellow';
+        html += '<li class="note-row note-c-' + esc(c) + (item.pin ? ' is-pinned' : '') + '">' +
           '<div class="note-body"><p>' + esc(item.text) + '</p><small>' + esc(when(item.at)) + (item.by ? ' · ' + esc(identityLabel(item.by)) : '') + '</small></div>' +
           '<div class="note-tools"><button type="button" data-note-pin="' + esc(item.id) + '" aria-label="' + (item.pin ? '取消置顶' : '置顶') + '">' + (item.pin ? '★' : '☆') + '</button>' +
           '<button class="panel-del" type="button" data-note-del="' + esc(item.id) + '" aria-label="删除">×</button></div>' +
@@ -411,17 +453,26 @@
     html += '<div class="bubu-reminder-form">' +
       '<input class="bubu-field" id="reminderText" type="text" maxlength="60" placeholder="提醒内容">' +
       '<input class="bubu-field" id="reminderTime" type="datetime-local">' +
+      '<div class="quick-pills">' +
+      '<button type="button" data-rem-quick="1h">1 小时后</button>' +
+      '<button type="button" data-rem-quick="tonight">今晚 21:00</button>' +
+      '<button type="button" data-rem-quick="tomorrow">明天 09:00</button>' +
+      '</div>' +
       '<button class="bubu-primary" type="button" data-reminder-add>添加提醒</button></div>';
     if (!state.reminders.length) {
       html += empty('♧', '还没有提醒', '给未来的你们留一句话吧。');
       return html;
     }
-    var items = state.reminders.slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+    var items = state.reminders.slice().sort(function (a, b) {
+      if (!!a.done !== !!b.done) return a.done ? 1 : -1;
+      return (a.at || 0) - (b.at || 0);
+    });
     html += '<div class="bubu-reminder-list">';
     items.forEach(function (item) {
       var overdue = !item.done && Number(item.at) <= Date.now();
       html += '<div class="bubu-reminder-row' + (item.done ? ' is-done' : '') + (overdue ? ' is-overdue' : '') + '">' +
-        '<span>' + esc(item.text) + '<small>' + esc(when(item.at)) + (item.done ? ' · 已提醒' : '') + (item.by ? ' · ' + esc(identityLabel(item.by)) : '') + '</small></span>' +
+        '<button class="wish-check" type="button" data-reminder-toggle="' + esc(item.id) + '" aria-label="标记完成">' + (item.done ? '✓' : '') + '</button>' +
+        '<span>' + esc(item.text) + '<small>' + esc(when(item.at)) + (item.done ? ' · 已完成' : (overdue ? ' · 已到时间' : '')) + (item.by ? ' · ' + esc(identityLabel(item.by)) : '') + '</small></span>' +
         '<button class="panel-del" type="button" data-reminder-del="' + esc(item.id) + '" aria-label="删除提醒">×</button>' +
         '</div>';
     });
@@ -440,13 +491,22 @@
   }
   function renderTimer() {
     var remaining = timerRemaining();
+    var totalSec = state.timer.duration || 1500;
+    var pct = state.timer.running ? Math.max(0, Math.min(100, Math.round(((totalSec - remaining) / totalSec) * 100))) : 0;
     var mode = state.timer.mode === 'break' ? '休息' : '专注';
-    var html = intro('一起专注一会儿', '番茄钟状态在云端，谁开的开始另一边也看得到');
+    var html = intro('一起专注一会儿', '番茄钟状态在云端，谁开的另一边也看得到');
     html += '<div class="bubu-timer-card">' +
       '<span class="bubu-timer-mode">' + (state.timer.running ? mode + '中' : '还没开始') + '</span>' +
-      '<strong id="panelTimerClock">' + (state.timer.running ? fmt(remaining) : fmt(state.timer.duration || 1500)) + '</strong>' +
-      '<label>分钟 <input class="bubu-number" id="timerMinutes" type="number" min="1" max="120" value="' +
-      Math.max(1, Math.round((state.timer.duration || 1500) / 60)) + '"></label></div>';
+      '<strong id="panelTimerClock">' + (state.timer.running ? fmt(remaining) : fmt(totalSec)) + '</strong>' +
+      '<div class="timer-bar"><div class="timer-bar-fill" style="width:' + pct + '%"></div></div>' +
+      '<div class="quick-pills">' +
+      '<button type="button" data-timer-preset="15">15 分钟</button>' +
+      '<button type="button" data-timer-preset="25">25 分钟</button>' +
+      '<button type="button" data-timer-preset="45">45 分钟</button>' +
+      '<button type="button" data-timer-preset="5-break">休息 5 分</button>' +
+      '</div>' +
+      '<label>自定义分钟 <input class="bubu-number" id="timerMinutes" type="number" min="1" max="120" value="' +
+      Math.max(1, Math.round(totalSec / 60)) + '"></label></div>';
     html += '<div class="bubu-form-actions"><button class="bubu-primary" type="button" data-timer-toggle>' +
       (state.timer.running ? '暂停' : '开始') + '</button><button type="button" data-timer-reset>重置</button></div>';
     if (state.timer.running && state.timer.by) {
@@ -475,21 +535,21 @@
   }
 
   function renderSettings() {
-    var html = intro('设置', S.configured ? '内容加密存在 GitHub，两台设备共享' : '这些设置只保存在这台设备上');
-    html += '<div class="setting-block"><b>我是</b><div class="identity-row">';
+    var ms = nextMilestone();
+    var days = daysSince();
+    var html = '<div class="setting-card"><div class="setting-block"><b>我是</b><div class="identity-row">';
     [['cat', '小猫'], ['fish', '小鱼'], ['us', '我们']].forEach(function (pair) {
       html += '<button type="button" class="identity-chip' + (identity() === pair[0] ? ' is-active' : '') + '" data-identity="' + pair[0] + '">' + pair[1] + '</button>';
     });
-    html += '</div><small>只影响这台设备上显示的署名</small></div>';
-
-    html += '<div class="setting-block"><b>恋爱开始日期</b>' +
+    html += '</div><small>只影响这台设备上显示的署名</small></div>' +
+      '<div class="setting-block" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--sp-line);"><b>恋爱开始日期</b>' +
       '<div class="panel-inline-form"><input class="bubu-field" id="startDate" type="date" value="' + esc(state.profile.startDate || '') + '">' +
       '<button class="bubu-primary" type="button" data-profile-save>保存</button></div>' +
-      '<small>首页的「一起走过第几天」和纪念日都按这一天算</small></div>';
+      '<small>' + (days && ms ? '已经在一起第 ' + days + ' 天 · 下一个里程碑「' + esc(ms.label) + '」还有 ' + ms.days + ' 天' : '首页的「一起走过第几天」和纪念日都按这一天算') + '</small></div></div>';
 
     var ps = photoStore();
     var hasTok = !!(ps && ps.hasToken && ps.hasToken());
-    html += '<div class="setting-block"><b>云端写入权限</b>' +
+    html += '<div class="setting-card"><div class="setting-block"><b>云端写入权限</b>' +
       '<p class="panel-note" id="photoStats">正在检查…</p>' +
       '<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:11px;color:var(--sp-muted);">' +
       (hasTok ? '已由空间密码自动解锁 · 点此可更换密钥' : '手动填写 GitHub 写入密钥（可选）') + '</summary>' +
@@ -502,9 +562,8 @@
       '</div></details>' +
       '<small>' + (ps && ps.enabled
         ? '输对空间密码后即可直接同步到 <code>' + esc(ps.repo) + '</code> 的 <code>' + esc(S.config.branch) + '</code> 分支'
-        : '先在 config.js 里配好 storage.repo') + '</small></div>';
-
-    html += '<div class="setting-block"><b>空间密码</b>' +
+        : '先在 config.js 里配好 storage.repo') + '</small></div>' +
+      '<div class="setting-block" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--sp-line);"><b>空间密码</b>' +
       '<input class="bubu-field" id="oldPassword" type="password" autocomplete="current-password" placeholder="现在的密码">' +
       '<input class="bubu-field" id="newPassword" type="password" autocomplete="new-password" placeholder="新密码（至少 4 位）">' +
       '<input class="bubu-field" id="newPassword2" type="password" autocomplete="new-password" placeholder="再输一次新密码">' +
@@ -512,12 +571,18 @@
       '<small>只换包裹密钥的那一层，仓库里的文件不会重新上传；改完两台设备都要用新密码</small></div>';
 
     if (S.configured) {
-      html += '<div class="setting-block"><b>同步</b>' +
+      html += '<div class="setting-block" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--sp-line);"><b>同步与自检</b>' +
         '<p class="panel-note" id="syncDetail">' + esc(statusText()) + ' · ' + esc(S.config.repo + ' · ' + S.config.branch) + '</p>' +
         '<div class="bubu-form-actions"><button class="bubu-primary" type="button" data-sync-now>立即同步</button>' +
         '<button type="button" data-sync-test>云端自检</button></div>' +
         '<div class="selftest-out" id="selftestOut" hidden></div></div>';
     }
+    html += '</div>';
+
+    html += '<div class="setting-card"><div class="setting-block"><b>布布与本机偏好</b>' +
+      '<p class="panel-note" style="margin:4px 0 10px;">声音、泡泡特效、自动换动作与安静模式保存在当前设备。</p>' +
+      '<div class="bubu-form-actions" style="margin-top:0;"><button type="button" data-open-drawer="bubu">调整布布偏好</button>' +
+      '<button type="button" data-open-drawer="actions">打开动作库</button></div></div></div>';
 
     return html;
   }
@@ -589,12 +654,35 @@
     var hit = function (sel) { return target.closest(sel); };
 
     /* 愿望 */
+    var wishCatBtn = hit('[data-wish-cat]');
+    if (wishCatBtn) {
+      wishDraftCat = wishCatBtn.getAttribute('data-wish-cat') || '日常';
+      var val = ($('wishInput') && $('wishInput').value) || '';
+      renderPanel('wishes', currentBody);
+      if ($('wishInput')) $('wishInput').value = val;
+      return true;
+    }
+    var wishFilterBtn = hit('[data-wish-filter]');
+    if (wishFilterBtn) {
+      wishFilter = wishFilterBtn.getAttribute('data-wish-filter') || 'all';
+      renderPanel('wishes', currentBody);
+      return true;
+    }
+    var wishMemBtn = hit('[data-wish-to-memory]');
+    if (wishMemBtn) {
+      if (global.Memories && global.Memories.open) {
+        global.Memories.open();
+        toast('在回忆里记下「' + wishMemBtn.getAttribute('data-wish-to-memory') + '」吧');
+      }
+      return true;
+    }
     if (hit('[data-wish-add]')) {
       var wi = $('wishInput');
       var text = wi ? wi.value.trim() : '';
       if (!text) { toast('写一件想一起做的事'); return true; }
       var wish = stamp();
       wish.text = text;
+      wish.cat = wishDraftCat || '日常';
       wish.done = false;
       optimistic('wishes', function (doc) {
         var items = Array.isArray(doc.items) ? doc.items : [];
@@ -629,12 +717,31 @@
     }
 
     /* 便签 */
+    var noteColorBtn = hit('[data-note-color]');
+    if (noteColorBtn) {
+      noteDraftColor = noteColorBtn.getAttribute('data-note-color') || 'yellow';
+      var nVal = ($('noteInput') && $('noteInput').value) || '';
+      renderPanel('notes', currentBody);
+      if ($('noteInput')) $('noteInput').value = nVal;
+      return true;
+    }
+    var noteMoodBtn = hit('[data-note-mood]');
+    if (noteMoodBtn) {
+      var niMood = $('noteInput');
+      var moodWord = noteMoodBtn.getAttribute('data-note-mood') || '';
+      if (niMood && moodWord) {
+        niMood.value = niMood.value ? (niMood.value + ' ' + moodWord) : moodWord;
+        try { niMood.focus(); } catch (e) { /* 忽略 */ }
+      }
+      return true;
+    }
     if (hit('[data-note-save]')) {
       var ni = $('noteInput');
       var noteText = ni ? ni.value.trim() : '';
       if (!noteText) { toast('便签还是空的'); return true; }
       var note = stamp();
       note.text = noteText;
+      note.color = noteDraftColor || 'yellow';
       note.pin = true;
       optimistic('notes', function (doc) {
         var items = Array.isArray(doc.items) ? doc.items : [];
@@ -672,6 +779,32 @@
     }
 
     /* 提醒 */
+    var remQuickBtn = hit('[data-rem-quick]');
+    if (remQuickBtn) {
+      var qType = remQuickBtn.getAttribute('data-rem-quick');
+      var rtInput = $('reminderTime');
+      if (rtInput) {
+        var dt = new Date();
+        if (qType === '1h') dt = new Date(Date.now() + 3600000);
+        else if (qType === 'tonight') { dt.setHours(21, 0, 0, 0); if (dt.getTime() <= Date.now()) dt.setDate(dt.getDate() + 1); }
+        else if (qType === 'tomorrow') { dt.setDate(dt.getDate() + 1); dt.setHours(9, 0, 0, 0); }
+        var p2 = function (n) { return n < 10 ? '0' + n : String(n); };
+        rtInput.value = dt.getFullYear() + '-' + p2(dt.getMonth() + 1) + '-' + p2(dt.getDate()) + 'T' + p2(dt.getHours()) + ':' + p2(dt.getMinutes());
+      }
+      return true;
+    }
+    var remToggle = hit('[data-reminder-toggle]');
+    if (remToggle) {
+      var ridToggle = remToggle.getAttribute('data-reminder-toggle');
+      optimistic('reminders', function (doc) {
+        var items = Array.isArray(doc.items) ? doc.items : [];
+        items.forEach(function (it) {
+          if (it.id === ridToggle) { it.done = !it.done; it.doneAt = it.done ? Date.now() : 0; }
+        });
+        return { items: items };
+      }).then(function () { renderPanel('reminders', currentBody); });
+      return true;
+    }
     if (hit('[data-reminder-add]')) {
       var rt = $('reminderText'), rtTime = $('reminderTime');
       if (!rt || !rt.value.trim() || !rtTime || !rtTime.value) { toast('把内容和时间都填好哦'); return true; }
@@ -697,6 +830,15 @@
     }
 
     /* 番茄钟 */
+    var presetBtn = hit('[data-timer-preset]');
+    if (presetBtn) {
+      var pVal = presetBtn.getAttribute('data-timer-preset') || '25';
+      var isBreak = pVal.indexOf('break') >= 0;
+      var mins = parseInt(pVal, 10) || 25;
+      watchSync(S.set('timer', { running: true, mode: isBreak ? 'break' : 'focus', endsAt: Date.now() + mins * 60000, duration: mins * 60, by: identity() }))
+        .then(function () { toast((isBreak ? '休息 ' : '专注 ') + mins + ' 分钟开始'); renderPanel('timer', currentBody); });
+      return true;
+    }
     if (hit('[data-timer-toggle]')) {
       if (state.timer.running) {
         var left = timerRemaining();
