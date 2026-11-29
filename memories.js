@@ -27,9 +27,8 @@
     view: 'timeline',
     detailId: '',
     editingId: '',
-    pendingPhoto: null,
-    editPhotoName: '',
-    originalPhotoName: '',
+    photos: [],
+    originalPhotos: [],
     saving: false,
     undo: null,
     toastTimer: 0,
@@ -73,12 +72,16 @@
     var doc = (S && S.get && S.get('memories')) || {};
     var arr = Array.isArray(doc.items) ? doc.items : [];
     return arr.filter(function (m) { return m && typeof m === 'object'; }).map(function (m) {
+      var photos = Array.isArray(m.photos) ? m.photos.filter(Boolean).map(String) : [];
+      var first = String(m.photoName || photos[0] || '');
+      if (first && photos.indexOf(first) < 0) photos.unshift(first);
       return {
         id: String(m.id || ''),
         at: Number(m.at) || 0,
         title: String(m.title || ''),
         text: String(m.text || ''),
-        photoName: String(m.photoName || ''),
+        photoName: first,
+        photos: photos,
         place: String(m.place || ''),
         by: IDENTITIES[m.by] ? m.by : 'us'
       };
@@ -146,12 +149,13 @@
       '    <button type="button" class="mp-save" id="mpSave" disabled>保存</button>',
       '  </header>',
       '  <div class="mp-ed-scroll">',
-      '    <div class="mp-pick" id="mpPick" role="button" tabindex="0" aria-label="添加一张照片">',
-      '      <div class="mp-pick-empty" id="mpPickEmpty"><span class="mp-pick-plus">+</span><em>添加一张照片</em></div>',
+      '    <div class="mp-pick" id="mpPick" role="button" tabindex="0" aria-label="添加照片">',
+      '      <div class="mp-pick-empty" id="mpPickEmpty"><span class="mp-pick-plus">+</span><em>添加照片（可多选，原比例保留画质）</em></div>',
       '      <img class="mp-pick-img" id="mpPickImg" alt="" hidden>',
       '      <button type="button" class="mp-pick-remove" id="mpPickRemove" aria-label="移除照片" hidden>×</button>',
       '    </div>',
-      '    <input type="file" id="mpFile" accept="image/*" hidden>',
+      '    <div class="mp-photo-strip" id="mpPhotoStrip" hidden></div>',
+      '    <input type="file" id="mpFile" accept="image/*" multiple hidden>',
       '    <div class="mp-field">',
       '      <label for="mpTitle">标题 <span class="mp-count" id="mpTitleCount">0/40</span></label>',
       '      <input id="mpTitle" type="text" maxlength="40" placeholder="给这段回忆起个名字" autocomplete="off">',
@@ -172,7 +176,7 @@
       '        <button type="button" data-who="us"><i class="mp-dot us"></i>我们</button>',
       '      </div>',
       '    </div>',
-      '    <p class="mp-hint"><b>照片会先压到长边 1400 像素</b>，再用空间密码加密提交进仓库；没贴写入密钥也能先写文字。</p>',
+      '    <p class="mp-hint"><b>同一条回忆最多可放 9 张照片</b>，按原比例高清压缩后加密存进仓库，不裁剪画面。</p>',
       '  </div>',
       '</section>',
 
@@ -208,6 +212,7 @@
     els.pickEmpty = $('mpPickEmpty');
     els.pickImg = $('mpPickImg');
     els.pickRemove = $('mpPickRemove');
+    els.photoStrip = $('mpPhotoStrip');
     els.file = $('mpFile');
     els.title = $('mpTitle');
     els.text = $('mpText');
@@ -255,8 +260,11 @@
   }
 
   function cardHTML(m) {
+    var countBadge = (m.photos && m.photos.length > 1)
+      ? '<span class="mp-photo-count">' + m.photos.length + ' 张</span>'
+      : '';
     var photo = m.photoName
-      ? '<div class="mp-card-photo"><img loading="lazy" decoding="async" data-photo="' + esc(m.photoName) + '" alt="' + esc(m.title || '回忆') + '"><span class="mp-day">' + dayLabel(m.at) + '</span></div>'
+      ? '<div class="mp-card-photo"><img loading="lazy" decoding="async" data-photo="' + esc(m.photoName) + '" alt="' + esc(m.title || '回忆') + '"><span class="mp-day">' + dayLabel(m.at) + '</span>' + countBadge + '</div>'
       : '<div class="mp-card-photo is-paper"><span class="mp-quote" aria-hidden="true">“</span><span class="mp-day">' + dayLabel(m.at) + '</span></div>';
     return '<article class="mp-card" role="button" tabindex="0" data-id="' + esc(m.id) + '" aria-label="' + esc(m.title || '一段回忆') + '">' +
       photo +
@@ -381,13 +389,22 @@
           '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
           '<span class="mp-lock">已加密</span></div>';
 
+    var extraPhotos = (m.photos && m.photos.length > 1) ? m.photos.slice(1) : [];
+    var galleryHTML = extraPhotos.length
+      ? '<div class="mp-gallery">' + extraPhotos.map(function (name, idx) {
+          return '<figure class="mp-gallery-item"><img loading="lazy" decoding="async" data-photo="' + esc(name) + '" alt="' + esc((m.title || '回忆') + ' ' + (idx + 2)) + '"></figure>';
+        }).join('') + '</div>'
+      : '';
+
     els.detailScroll.innerHTML = hero +
       '<div class="mp-detail-card">' +
         '<p class="mp-eyebrow">' + fullDate(m.at) + '</p>' +
         '<h1>' + esc(m.title || (m.photoName ? '一段回忆' : '记一笔')) + '</h1>' +
         '<div class="mp-byline"><span class="mp-av">' + whoChar(m.by) + '</span>' + whoLabel(m.by) + ' 写的' +
-          (m.place ? '<span class="mp-sep">·</span><span>' + esc(m.place) + '</span>' : '') + '</div>' +
+          (m.place ? '<span class="mp-sep">·</span><span>' + esc(m.place) + '</span>' : '') +
+          (m.photos && m.photos.length > 1 ? '<span class="mp-sep">·</span><span>' + m.photos.length + ' 张照片</span>' : '') + '</div>' +
         (m.text ? '<div class="mp-prose"><p>' + esc(m.text) + '</p></div>' : '') +
+        galleryHTML +
         '<div class="mp-actions"><button type="button" id="mpEdit">编辑</button><button type="button" class="mp-danger" id="mpDelete">删除</button></div>' +
         '<p class="mp-foot">这段文字和照片都以密文存在 data 分支</p>' +
       '</div>';
@@ -399,6 +416,7 @@
         else img.parentNode.classList.add('is-missing');
       }, function () { img.parentNode.classList.add('is-missing'); });
     }
+    if (extraPhotos.length && PS && PS.hydrate) PS.hydrate(els.detailScroll);
     $('mpDetailBack').addEventListener('click', closeDetail);
     $('mpEdit').addEventListener('click', function () { openEditor(m); });
     $('mpDelete').addEventListener('click', askDelete);
@@ -419,21 +437,42 @@
       b.classList.toggle('is-on', b.getAttribute('data-who') === k);
     });
   }
-  function setPhotoUI(src) {
-    var has = !!src;
+  function setPhotoUI() {
+    var first = state.photos[0] || null;
+    var has = !!first;
     els.pickEmpty.hidden = has;
     els.pickImg.hidden = !has;
     els.pickRemove.hidden = !has;
-    if (has) els.pickImg.src = src;
+    if (has && first.src) els.pickImg.src = first.src;
+    else if (has) els.pickImg.removeAttribute('src');
     else els.pickImg.removeAttribute('src');
     els.pick.classList.toggle('has-photo', has);
+
+    if (!els.photoStrip) return;
+    if (!has) {
+      els.photoStrip.hidden = true;
+      els.photoStrip.innerHTML = '';
+      return;
+    }
+    els.photoStrip.hidden = false;
+    var html = state.photos.map(function (p, idx) {
+      return '<div class="mp-strip-item' + (idx === 0 ? ' is-cover' : '') + '">' +
+        (p.src ? '<img src="' + esc(p.src) + '" alt="">' : '<span class="mp-strip-loading">…</span>') +
+        '<button type="button" class="mp-strip-del" data-photo-idx="' + idx + '" aria-label="移除这张照片">×</button>' +
+        (idx === 0 ? '<span class="mp-strip-tag">封面</span>' : '') +
+        '</div>';
+    }).join('');
+    if (state.photos.length < 9) {
+      html += '<button type="button" class="mp-strip-add" id="mpStripAdd" aria-label="继续添加照片"><span>+</span><small>' + state.photos.length + '/9</small></button>';
+    }
+    els.photoStrip.innerHTML = html;
   }
   function updateCounts() {
     els.titleCount.textContent = els.title.value.length + '/40';
     els.textCount.textContent = els.text.value.length + '/300';
   }
   function updateSaveState() {
-    var has = els.title.value.trim() || els.text.value.trim() || state.pendingPhoto || state.editPhotoName;
+    var has = els.title.value.trim() || els.text.value.trim() || state.photos.length > 0;
     els.save.disabled = !has || state.saving;
   }
   function saveDraft() {
@@ -466,20 +505,28 @@
 
   function openEditor(memory) {
     state.editingId = memory ? memory.id : '';
-    state.pendingPhoto = null;
-    state.editPhotoName = memory ? memory.photoName : '';
-    state.originalPhotoName = memory ? memory.photoName : '';
+    var existing = memory && memory.photos ? memory.photos.slice() : (memory && memory.photoName ? [memory.photoName] : []);
+    state.originalPhotos = existing.slice();
+    state.photos = existing.map(function (name) {
+      return { id: uid(), name: name, src: '', blob: null, isExisting: true };
+    });
     els.edHeading.textContent = memory ? '编辑回忆' : '新回忆';
     els.title.value = memory ? memory.title : '';
     els.text.value = memory ? memory.text : '';
     els.place.value = memory ? memory.place : '';
     els.date.value = dateInputValue(memory ? memory.at : Date.now());
     setWho(memory ? memory.by : identity());
-    setPhotoUI('');
+    setPhotoUI();
     updateCounts();
     els.save.disabled = true;
-    if (state.editPhotoName && PS) {
-      PS.url(state.editPhotoName).then(function (src) { if (src && state.editPhotoName) setPhotoUI(src); });
+    if (state.photos.length && PS) {
+      state.photos.forEach(function (entry) {
+        PS.url(entry.name).then(function (src) {
+          if (!src) return;
+          entry.src = src;
+          setPhotoUI();
+        });
+      });
     }
     els.editor.hidden = false;
     els.editor.classList.add('is-open');
@@ -488,9 +535,8 @@
   }
   function closeEditor() {
     state.editingId = '';
-    state.pendingPhoto = null;
-    state.editPhotoName = '';
-    state.originalPhotoName = '';
+    state.photos = [];
+    state.originalPhotos = [];
     els.editor.classList.remove('is-open');
     els.editor.hidden = true;
     els.file.value = '';
@@ -516,57 +562,65 @@
     var text = els.text.value.trim();
     var place = els.place.value.trim();
     var who = currentWho();
-    if (!title && !text && !state.pendingPhoto && !state.editPhotoName) { toast('写点什么，或者放一张照片'); return; }
+    if (!title && !text && !state.photos.length) { toast('写点什么，或者放一张照片'); return; }
     if (!document.body.classList.contains('access-unlocked')) { toast('先输入空间密码'); return; }
 
     state.saving = true;
     updateSaveState();
     var base = state.editingId ? findItem(state.editingId) : null;
     var at = combineDate(els.date.value, base ? base.at : 0);
+    var needUpload = state.photos.filter(function (p) { return !p.isExisting && p.blob; });
 
-    var photoPromise;
-    if (state.pendingPhoto) {
+    if (needUpload.length) {
       if (!PS || !PS.enabled) { state.saving = false; updateSaveState(); toast('config.js 里还没配 storage.repo，照片没地方放'); return; }
-      if (!PS.hasToken()) { state.saving = false; updateSaveState(); toast('这台设备还没有写入密钥，去「设置 → 写入密钥」贴一次'); return; }
-      toast('照片上传中…');
-      photoPromise = PS.upload(state.pendingPhoto.blob).then(function (entry) {
-        return { name: entry.name };
-      }, function (err) {
-        return { error: err };
-      });
-    } else {
-      photoPromise = Promise.resolve({ name: state.editPhotoName || '' });
+      if (!PS.hasToken()) { state.saving = false; updateSaveState(); toast('这台设备还没有写入密钥'); return; }
     }
 
-    var photoFailed = false;
-    photoPromise.then(function (res) {
-      if (res.error) {
-        var msg = (res.error && res.error.message) || '网络不通';
-        /* 只放照片、没有文字：留在编辑页，让用户重试或补一句文字 */
-        if (!title && !text) {
-          state.saving = false;
-          updateSaveState();
-          toast('照片没传上去：' + msg);
-          return null;
-        }
-        /* 有文字就先保存文字，照片失败不拖累这条回忆 */
-        photoFailed = true;
-        toast('照片没传上去（' + msg + '），先保存文字');
-        res = { name: '' };
+    var uploadFailed = 0;
+    var lastErr = null;
+    var seq = Promise.resolve();
+    var uploadedCount = 0;
+    state.photos.forEach(function (p) {
+      if (p.isExisting || !p.blob) return;
+      seq = seq.then(function () {
+        uploadedCount += 1;
+        toast(needUpload.length > 1 ? ('照片上传中（' + uploadedCount + '/' + needUpload.length + '）…') : '照片上传中…');
+        return PS.upload(p.blob).then(function (entry) {
+          p.name = entry.name;
+          p.isExisting = true;
+        }, function (err) {
+          uploadFailed += 1;
+          lastErr = err;
+        });
+      });
+    });
+
+    seq.then(function () {
+      var finalPhotos = state.photos.map(function (p) { return p.name; }).filter(Boolean);
+      if (uploadFailed && !finalPhotos.length && !title && !text) {
+        state.saving = false;
+        updateSaveState();
+        toast('照片没传上去：' + ((lastErr && lastErr.message) || '网络不通'));
+        return null;
+      }
+      if (uploadFailed && (title || text || finalPhotos.length)) {
+        toast('有 ' + uploadFailed + ' 张照片没传上去，已先保存其余内容');
       }
 
-      var photoName = res.name || '';
+      var photoName = finalPhotos[0] || '';
       var item = {
         id: state.editingId || uid(),
         at: at,
         title: title || (photoName ? '一段回忆' : '记一笔'),
         text: text,
-        photoName: photoName || '',
+        photoName: photoName,
+        photos: finalPhotos,
         place: place,
         by: who,
         updatedAt: Date.now()
       };
       var editing = state.editingId;
+      var oldList = state.originalPhotos.slice();
       return write(function (doc) {
         var arr = Array.isArray(doc.items) ? doc.items.slice() : [];
         if (editing) {
@@ -581,11 +635,14 @@
         }
         return { items: arr };
       }).then(function () {
-        var oldPhoto = state.originalPhotoName;
         state.saving = false;
         try {
-          if (oldPhoto && photoName && oldPhoto !== photoName && PS && PS.hasToken && PS.hasToken()) {
-            PS.remove(oldPhoto).then(null, function () { return null; });
+          if (PS && PS.hasToken && PS.hasToken()) {
+            oldList.forEach(function (oldName) {
+              if (oldName && finalPhotos.indexOf(oldName) < 0) {
+                PS.remove(oldName).then(null, function () { return null; });
+              }
+            });
           }
           clearDraft();
           closeEditor();
@@ -594,7 +651,9 @@
           /* scrollTo(options) 在旧版 iOS / X5 上会抛错，用 scrollTop 最稳 */
           els.scroll.scrollTop = 0;
         } catch (e) { /* 重绘出问题也不影响已经保存的结果 */ }
-        toast(photoFailed ? '文字已保存，照片没传上去' : (editing ? '改好了' : (photoName ? '记进回忆里了' : '文字已保存')));
+        if (!uploadFailed) {
+          toast(editing ? '改好了' : (photoName ? '记进回忆里了' : '文字已保存'));
+        }
       });
     }).then(null, function (err) {
       state.saving = false;
@@ -629,8 +688,11 @@
       render();
       syncHome();
       var timer = setTimeout(function () {
-        if (item.photoName && PS && PS.hasToken && PS.hasToken()) {
-          PS.remove(item.photoName).then(null, function () { return null; });
+        var toRemove = (item.photos && item.photos.length) ? item.photos : (item.photoName ? [item.photoName] : []);
+        if (toRemove.length && PS && PS.hasToken && PS.hasToken()) {
+          toRemove.forEach(function (name) {
+            PS.remove(name).then(null, function () { return null; });
+          });
         }
         state.undo = null;
       }, 6000);
@@ -739,23 +801,49 @@
     });
     els.pickRemove.addEventListener('click', function (e) {
       e.stopPropagation();
-      state.pendingPhoto = null;
-      state.editPhotoName = '';
-      setPhotoUI('');
+      if (state.photos.length) state.photos.shift();
+      setPhotoUI();
       updateSaveState();
     });
+    if (els.photoStrip) {
+      els.photoStrip.addEventListener('click', function (e) {
+        var del = e.target.closest('[data-photo-idx]');
+        if (del) {
+          var idx = Number(del.getAttribute('data-photo-idx'));
+          if (!isNaN(idx)) state.photos.splice(idx, 1);
+          setPhotoUI();
+          updateSaveState();
+          return;
+        }
+        if (e.target.closest('#mpStripAdd')) els.file.click();
+      });
+    }
     els.file.addEventListener('change', function () {
-      var file = els.file.files && els.file.files[0];
-      if (!file) return;
+      var rawFiles = els.file.files ? Array.prototype.slice.call(els.file.files) : [];
+      if (!rawFiles.length) return;
       if (!PS || !PS.enabled) { toast('先在 config.js 里配好存储仓库'); return; }
-      toast('正在压缩照片…');
-      PS.prepare(file).then(function (res) {
-        state.pendingPhoto = res;
-        setPhotoUI(res.preview);
-        updateSaveState();
-        toast('照片准备好了（' + Math.round(res.blob.size / 1024) + 'KB），点保存就提交');
-      }).catch(function (err) {
-        toast(err.message || '这张照片用不了');
+      var room = Math.max(0, 9 - state.photos.length);
+      if (!room) { toast('每条回忆最多放 9 张照片哦'); els.file.value = ''; return; }
+      var files = rawFiles.slice(0, room);
+      if (rawFiles.length > room) toast('最多放 9 张，已取前 ' + room + ' 张');
+      else toast('正在高清处理照片…');
+      var chain = Promise.resolve();
+      var added = 0;
+      files.forEach(function (file) {
+        chain = chain.then(function () {
+          return PS.prepare(file).then(function (res) {
+            state.photos.push({ id: uid(), name: '', src: res.preview, blob: res.blob, isExisting: false });
+            added += 1;
+            setPhotoUI();
+            updateSaveState();
+          }, function (err) {
+            toast(err.message || '有一张照片读不出来');
+          });
+        });
+      });
+      chain.then(function () {
+        els.file.value = '';
+        if (added) toast('已添加 ' + added + ' 张照片（共 ' + state.photos.length + ' 张）');
       });
     });
     els.confirmKeep.addEventListener('click', closeConfirm);
