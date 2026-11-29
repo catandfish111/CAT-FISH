@@ -572,7 +572,12 @@
       if (label === 'memories' && window.Memories) { closeDrawer(); window.Memories.open(); return; }
       if (label === 'wishes' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('wishes'); return; }
       if (label === 'settings' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('settings'); return; }
-      if (label === 'capsules' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('capsules'); return; }
+      if (label === 'capsules' && window.SpaceRouter) {
+        closeDrawer();
+        if (window.CapsulesPage && window.CapsulesPage.setTab) window.CapsulesPage.setTab('capsules');
+        window.SpaceRouter.go('capsules');
+        return;
+      }
       var target = { notes: 'notes', utilities: 'timer', calendar: 'reminders', mood: 'mood', decide: 'decide' }[label];
       if (target) openDrawer(target); else showSpaceToast('这个空间会慢慢长出更多故事');
     });
@@ -625,16 +630,27 @@
     });
     var statMs = document.getElementById('statMilestone');
     if (statMs && statMs.parentNode) {
-      statMs.parentNode.style.cursor = 'pointer';
+      statMs.parentNode.classList.add('is-clickable');
+      statMs.parentNode.setAttribute('role', 'button');
+      statMs.parentNode.tabIndex = 0;
       statMs.parentNode.addEventListener('click', function () {
         var hasDays = typeof SpaceApp !== 'undefined' && SpaceApp.daysSince && SpaceApp.daysSince() > 0;
+        if (hasDays && window.CapsulesPage && window.CapsulesPage.setTab) window.CapsulesPage.setTab('milestones');
         window.SpaceRouter.go(hasDays ? 'capsules' : 'settings');
+      });
+      statMs.parentNode.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); statMs.parentNode.click(); }
       });
     }
     var statMem = document.getElementById('statMemory');
     if (statMem && statMem.parentNode) {
-      statMem.parentNode.style.cursor = 'pointer';
+      statMem.parentNode.classList.add('is-clickable');
+      statMem.parentNode.setAttribute('role', 'button');
+      statMem.parentNode.tabIndex = 0;
       statMem.parentNode.addEventListener('click', function () { if (window.Memories) window.Memories.open(); });
+      statMem.parentNode.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); statMem.parentNode.click(); }
+      });
     }
     window.SpaceRouter.dispatch();
   }

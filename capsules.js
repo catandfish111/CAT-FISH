@@ -2,7 +2,8 @@
    时光胶囊 & 恋爱里程碑（#/capsules）
    ------------------------------------------------------------
    · 写给未来的加密信件：设定解锁日期，到期前封印隐藏正文，到期自动启封
-   · 恋爱里程碑：根据开始日期自动计算 100 天 / 520 天 / 1000 天 / 周年纪念日
+   · 支持 6 秒撤销删除、多行换行保留、首页卡片状态提示
+   · 恋爱里程碑：根据开始日期自动计算 50/100/520/1000/1314 天与周年纪念日
    ============================================================ */
 (function (global) {
   'use strict';
@@ -13,7 +14,10 @@
 
   var activeTab = 'capsules';
   var composing = false;
+  var quickPreset = '30d';
   var openedIds = {};
+  var lastDeleted = null;
+  var undoTimer = 0;
 
   function $(id) { return document.getElementById(id); }
   function esc(v) {
@@ -64,25 +68,69 @@
     return dateStr(d);
   }
 
+  function updateHomeBadge() {
+    var el = document.querySelector('.space-tool-capsule .tool-copy small');
+    if (!el) return;
+    var list = items();
+    if (!list.length) {
+      el.textContent = '写给未来的信，到日子再一起拆开';
+      return;
+    }
+    var today = todayZero();
+    var unlocked = 0;
+    var sealed = 0;
+    list.forEach(function (c) {
+      var uDate = parseDate(c.unlockAt);
+      var left = uDate ? daysBetween(today, uDate) : 0;
+      if (left <= 0) unlocked += 1; else sealed += 1;
+    });
+    if (unlocked > 0) {
+      el.textContent = unlocked + ' 颗已启封' + (sealed ? (' · ' + sealed + ' 颗封存中') : '，快去拆开看看');
+    } else {
+      el.textContent = sealed + ' 颗胶囊正在时光里慢慢长大';
+    }
+  }
+
+  function clearUndo() {
+    if (undoTimer) { clearTimeout(undoTimer); undoTimer = 0; }
+    lastDeleted = null;
+  }
+
   function renderCapsulesTab() {
     var list = items();
     var today = todayZero();
+    var unlockedCount = 0;
+    var sealedCount = 0;
+    list.forEach(function (c) {
+      var uDate = parseDate(c.unlockAt);
+      var left = uDate ? daysBetween(today, uDate) : 0;
+      if (left <= 0) unlockedCount += 1; else sealedCount += 1;
+    });
+
     var html = '<div class="cap-top-bar">' +
       '<p class="cap-tip">写给未来的悄悄话，在解锁日之前会被温柔封印起来。</p>' +
       '<button class="bubu-primary" type="button" data-cap-compose>' + (composing ? '收起' : '＋ 埋下胶囊') + '</button>' +
       '</div>';
 
+    if (lastDeleted) {
+      html += '<div class="cap-undo-bar">' +
+        '<span>已移除「' + esc(lastDeleted.title || '时光胶囊') + '」</span>' +
+        '<button type="button" data-cap-undo>撤销</button>' +
+        '</div>';
+    }
+
     if (composing) {
+      var presetVal = quickPreset === '1y' ? futureDateStr(0, 1) : (quickPreset === '100d' ? futureDateStr(100, 0) : futureDateStr(30, 0));
       html += '<div class="cap-form">' +
         '<input class="bubu-field" id="capTitle" type="text" maxlength="40" placeholder="给这颗胶囊起个名字（如：一周年快乐）">' +
         '<textarea class="bubu-field" id="capBody" rows="4" maxlength="500" placeholder="写下想对未来的你们说的话……"></textarea>' +
         '<label class="cap-date-label">解锁日期' +
-        '  <input class="bubu-field" id="capDate" type="date" min="' + dateStr(today) + '" value="' + futureDateStr(30, 0) + '">' +
+        '  <input class="bubu-field" id="capDate" type="date" min="' + dateStr(today) + '" value="' + presetVal + '">' +
         '</label>' +
         '<div class="quick-pills" style="justify-content:flex-start;">' +
-        '  <button type="button" data-cap-quick="30d">30 天后</button>' +
-        '  <button type="button" data-cap-quick="100d">100 天后</button>' +
-        '  <button type="button" data-cap-quick="1y">明年今天</button>' +
+        '  <button type="button" class="' + (quickPreset === '30d' ? 'is-on' : '') + '" data-cap-quick="30d">30 天后</button>' +
+        '  <button type="button" class="' + (quickPreset === '100d' ? 'is-on' : '') + '" data-cap-quick="100d">100 天后</button>' +
+        '  <button type="button" class="' + (quickPreset === '1y' ? 'is-on' : '') + '" data-cap-quick="1y">明年今天</button>' +
         '</div>' +
         '<div class="bubu-form-actions"><button class="bubu-primary" type="button" data-cap-save>封存进云端</button>' +
         '<button type="button" data-cap-compose>取消</button></div>' +
@@ -95,15 +143,17 @@
       return html;
     }
 
+    html += '<div class="cap-summary">共 ' + list.length + ' 颗 · ' + unlockedCount + ' 颗已启封 · ' + sealedCount + ' 颗封存中</div>';
     html += '<div class="cap-list">';
     list.forEach(function (c) {
       var uDate = parseDate(c.unlockAt);
       var left = uDate ? daysBetween(today, uDate) : 0;
       var unlocked = left <= 0;
       var isOpen = unlocked && !!openedIds[c.id];
+      var badgeText = left > 0 ? ('🔒 还有 ' + left + ' 天') : (left === 0 ? '🎉 今天启封' : '💌 已启封');
       html += '<article class="cap-card ' + (unlocked ? 'is-unlocked' : 'is-sealed') + '">' +
         '<div class="cap-card-head">' +
-        '  <span class="cap-badge">' + (unlocked ? '💌 已启封' : ('🔒 还有 ' + left + ' 天')) + '</span>' +
+        '  <span class="cap-badge">' + badgeText + '</span>' +
         '  <small>' + esc(c.unlockAt || '') + ' 解锁</small>' +
         '  <button class="panel-del" type="button" data-cap-del="' + esc(c.id) + '" aria-label="删除">×</button>' +
         '</div>' +
@@ -134,6 +184,7 @@
     var today = todayZero();
     var days = daysBetween(start, today) + 1;
     var defs = [
+      { label: '第 50 天', addDays: 49 },
       { label: '第 100 天', addDays: 99 },
       { label: '第 200 天', addDays: 199 },
       { label: '第 300 天', addDays: 299 },
@@ -143,7 +194,9 @@
       { label: '第 1000 天', addDays: 999 },
       { label: '3 周年', addYears: 3 },
       { label: '第 1314 天', addDays: 1313 },
-      { label: '5 周年', addYears: 5 }
+      { label: '4 周年', addYears: 4 },
+      { label: '5 周年', addYears: 5 },
+      { label: '10 周年', addYears: 10 }
     ];
     var rows = defs.map(function (def) {
       var d = new Date(start.getFullYear(), start.getMonth(), start.getDate());
@@ -156,12 +209,18 @@
       return a.diff >= 0 ? (a.diff - b.diff) : (b.diff - a.diff);
     });
 
+    var nextMarked = false;
     var html = '<div class="ms-hero-card"><span>在一起已经</span><strong>第 ' + Math.max(1, days) + ' 天</strong><small>从 ' + esc(startStr) + ' 开始</small></div>';
     html += '<div class="ms-list">';
     rows.forEach(function (r) {
+      var isNext = false;
+      if (r.diff > 0 && !nextMarked) {
+        isNext = true;
+        nextMarked = true;
+      }
       var stateText = r.diff === 0 ? '就是今天 🎉' : (r.diff > 0 ? ('还有 ' + r.diff + ' 天') : ('已走过 ' + Math.abs(r.diff) + ' 天'));
       html += '<div class="ms-row ' + (r.diff === 0 ? 'is-today' : (r.diff > 0 ? 'is-upcoming' : 'is-past')) + '">' +
-        '<div><b>' + esc(r.label) + '</b><small>' + esc(r.date) + '</small></div>' +
+        '<div><b>' + esc(r.label) + (isNext ? '<em class="ms-next-pill">即将到来</em>' : '') + '</b><small>' + esc(r.date) + '</small></div>' +
         '<span>' + esc(stateText) + '</span>' +
         '</div>';
     });
@@ -170,6 +229,7 @@
   }
 
   function render() {
+    updateHomeBadge();
     var body = $('capsulesPageBody');
     if (!body) return;
     var tabs = '<div class="cap-tabs">' +
@@ -193,9 +253,14 @@
       var q = t.closest('[data-cap-quick]');
       if (q) {
         var val = q.getAttribute('data-cap-quick');
+        quickPreset = val;
         var dEl = $('capDate');
         if (dEl) {
           dEl.value = val === '1y' ? futureDateStr(0, 1) : (val === '100d' ? futureDateStr(100, 0) : futureDateStr(30, 0));
+        }
+        var pills = page.querySelectorAll('[data-cap-quick]');
+        for (var i = 0; i < pills.length; i++) {
+          pills[i].classList.toggle('is-on', pills[i].getAttribute('data-cap-quick') === val);
         }
         return;
       }
@@ -221,6 +286,7 @@
           });
         }
         composing = false;
+        clearUndo();
         render();
         toast('时光胶囊已封存进云端');
         return;
@@ -232,30 +298,70 @@
         render();
         return;
       }
+      if (t.closest('[data-cap-undo]')) {
+        if (!lastDeleted) return;
+        var restore = lastDeleted;
+        clearUndo();
+        if (S && S.apply) {
+          S.apply('capsules', function (doc) {
+            var arr = Array.isArray(doc.items) ? doc.items.slice() : [];
+            if (!arr.some(function (x) { return x && x.id === restore.id; })) arr.push(restore);
+            return { items: arr };
+          });
+        }
+        render();
+        toast('已恢复这颗时光胶囊');
+        return;
+      }
       var delBtn = t.closest('[data-cap-del]');
       if (delBtn) {
         var did = delBtn.getAttribute('data-cap-del');
+        var found = items().filter(function (x) { return x && x.id === did; })[0] || null;
         if (S && S.apply) {
           S.apply('capsules', function (doc) {
             var arr = Array.isArray(doc.items) ? doc.items : [];
             return { items: arr.filter(function (x) { return x && x.id !== did; }) };
           });
         }
+        clearUndo();
+        if (found) {
+          lastDeleted = found;
+          undoTimer = setTimeout(function () {
+            lastDeleted = null;
+            undoTimer = 0;
+            render();
+          }, 6000);
+        }
         render();
         toast('胶囊已移除');
       }
     });
-    if (S && S.on) {
-      S.on('change', function (detail) {
-        var p = $('capsulesPage');
-        if (!p || p.hidden) return;
-        if (detail && detail.key && detail.key !== 'capsules' && detail.key !== 'profile') return;
-        render();
-      });
-    }
+    page.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'capDate') {
+        quickPreset = '';
+        var pills = page.querySelectorAll('[data-cap-quick]');
+        for (var i = 0; i < pills.length; i++) pills[i].classList.remove('is-on');
+      }
+    });
+  }
+
+  if (S && S.on) {
+    S.on('change', function (detail) {
+      if (!detail || !detail.key || detail.key === 'capsules') updateHomeBadge();
+      var p = $('capsulesPage');
+      if (!p || p.hidden) return;
+      if (detail && detail.key && detail.key !== 'capsules' && detail.key !== 'profile') return;
+      render();
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', updateHomeBadge);
+  } else {
+    updateHomeBadge();
   }
 
   global.CapsulesPage = {
+    setTab: function (tab) { activeTab = (tab === 'milestones' ? 'milestones' : 'capsules'); },
     render: function () { bind(); render(); }
   };
 })(window);
