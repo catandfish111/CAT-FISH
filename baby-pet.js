@@ -1,34 +1,49 @@
 ﻿/* ============================================================
-   小团子 · 首页电子养娃宠物
+   小布布 · 软萌互动桌宠
    ------------------------------------------------------------
-   · 原创 SVG，头 / 耳朵 / 眼睛 / 瞳孔 / 手臂 / 腿 / 身体 / 呆毛
-     都是独立分组，各自有 transform-origin，可以单独动
-   · 待机时会有小动作：眨眼、东张西望、抖耳朵、点脚、摆手臂
-   · 点一下会触发成套动作：挥手 / 跳舞 / 跳 / 转圈 / 打哈欠 /
-     害羞 / 捂眼睛 / 踢腿 / 打嗝，每个动作都是各部位配合
-   · 可拖动，位置记在本机；随机说话，但频率很低
+   · 使用透明 WebP 序列帧（assets/pet/bubu-sheet.webp / bubu-night.webp）
+   · 支持待机眨眼、夜间枕头睡觉、9 套动作、自动散步、喂食/哄睡菜单
+   · 支持拖拽与本机位置记忆
    ============================================================ */
 (function (global) {
   'use strict';
 
   var POS_KEY = 'catfish-baby-pos-v1';
-  var HINT_KEY = 'catfish-baby-hinted-v1';
-  var GREET_KEY = 'catfish-baby-greeted-v1';
+  var MOOD_KEY = 'catfish-baby-mood-v1';
 
-  var LINES = {
-    tap: ['嘿嘿～', '抱抱！', '宝宝在这里', '咿呀！', '摸摸头', '宝宝开心', '再点一下嘛', '咕噜咕噜'],
-    day: ['宝宝在长大哦', '今天也喜欢你们', '宝宝乖不乖？', '想被摸摸头', '猫猫～鱼鱼～', '宝宝会自己玩', '咿呀咿呀'],
-    morning: ['早安呀', '今天也要开心', '宝宝醒啦', '太阳晒屁股咯'],
-    night: ['呼……困困', '晚安呀', '宝宝要睡觉觉', '月亮好圆'],
-    drag: ['晕晕…', '放我下来～', '飞起来啦', '慢慢放嘛']
+  /* 8 列 × 11 行精灵图动作定义 */
+  var ANIMS = {
+    idle:  { row: 0, frames: 7, fps: 5,  loop: true },
+    walk:  { row: 1, frames: 8, fps: 10, loop: true },
+    run:   { row: 2, frames: 8, fps: 12, loop: true },
+    wave:  { row: 3, frames: 4, fps: 7,  loop: false },
+    jump:  { row: 4, frames: 5, fps: 8,  loop: false },
+    think: { row: 5, frames: 8, fps: 8,  loop: false },
+    clap:  { row: 6, frames: 6, fps: 9,  loop: false },
+    work:  { row: 7, frames: 6, fps: 8,  loop: false },
+    read:  { row: 8, frames: 6, fps: 8,  loop: false },
+    spin:  { row: 9, frames: 8, fps: 10, loop: false },
+    peek:  { row: 10, frames: 8, fps: 9, loop: false }
   };
 
-  var ACTIONS = ['is-wave', 'is-dance', 'is-jump', 'is-spin', 'is-yawn', 'is-shy', 'is-nod', 'is-kick', 'is-hiccup'];
-  var MICRO = ['ear', 'look', 'tilt', 'foot', 'arm', 'yawn', 'hiccup'];
+  var TAP_POOL = ['wave', 'jump', 'clap', 'think', 'spin', 'peek', 'read', 'work'];
+
+  var LINES = {
+    tap: ['嘿嘿，摸摸头～', '布布在这里！', '抱抱～', '今天也要开心呀', '贴贴！', '好喜欢你们', '摇摇晃晃～', '咕噜咕噜'],
+    feed: ['真好吃！幸福～', '再来一口！', '吃饱饱，元气满满', '谢谢投喂 ♡'],
+    sleep: ['晚安呀，做个好梦', '呼…zzZ…', '盖好小被子'],
+    wake: ['早安！伸个懒腰', '睡饱啦，精神百倍！'],
+    walk: ['出来散个步～', '溜达溜达', '看我走得稳不稳'],
+    drag: ['飞起来啦～', '晕呼呼…', '轻轻放我下来嘛'],
+    day: ['布布会乖乖等你们', '记得多喝水呀', '想和你们一起出去玩', '今天有想我吗？'],
+    night: ['夜深了，早点休息哦', '呼……困困', '晚安，小鱼和小猫']
+  };
 
   var root = null;
+  var sprite = null;
   var bubble = null;
   var hearts = null;
+  var menu = null;
   var spaceHome = null;
 
   var state = {
@@ -36,18 +51,20 @@
     drag: null,
     moved: false,
     suppressClickUntil: 0,
-    lastActionAt: 0,
-    lastAction: '',
-    actionUntil: 0,
-    lastInteractAt: Date.now(),
+    longTimer: 0,
+    longFired: false,
+    anim: 'idle',
+    frame: 0,
+    lastFrameAt: 0,
+    animUntil: 0,
+    sleeping: false,
+    walking: false,
+    walkDir: 1,
+    walkUntil: 0,
     lastLine: '',
-    nextTalkAt: Date.now() + 120000,
+    nextTalkAt: Date.now() + 90000,
     bubbleTimer: 0,
-    blinkTimer: 0,
-    talkTimer: 0,
-    idleTimer: 0,
-    lookFrame: 0,
-    greeted: false,
+    mood: 80,
     inited: false
   };
 
@@ -59,78 +76,307 @@
     state.lastLine = line;
     return line;
   }
-  function nowHour() { return new Date().getHours(); }
-  function isNight() { var h = nowHour(); return h >= 22 || h < 6; }
+  function isNightHour() { var h = new Date().getHours(); return h >= 22 || h < 6; }
   function phaseIsSpace() {
     var app = document.getElementById('app');
     return !app || app.dataset.phase === 'space';
   }
 
-  /* ---------------- 分部件 SVG ----------------
-     每个 g 都有自己的 transform-origin，CSS 里单独驱动 */
-  var SVG = [
-    '<svg viewBox="0 0 160 200" role="img" aria-hidden="true">',
-    '  <ellipse class="bp-shadow" cx="80" cy="188" rx="38" ry="6"/>',
+  function applyFrame(row, col) {
+    if (!sprite) return;
+    var x = (col / 7) * 100;
+    var y = (row / 10) * 100;
+    sprite.style.backgroundPosition = x.toFixed(4) + '% ' + y.toFixed(4) + '%';
+  }
 
-    '  <g class="bp-leg left">',
-    '    <rect class="bp-limb" x="59.5" y="154" width="9" height="20" rx="4.5"/>',
-    '    <ellipse class="bp-foot" cx="62" cy="177" rx="12" ry="8"/>',
-    '  </g>',
-    '  <g class="bp-leg right">',
-    '    <rect class="bp-limb" x="91.5" y="154" width="9" height="20" rx="4.5"/>',
-    '    <ellipse class="bp-foot" cx="98" cy="177" rx="12" ry="8"/>',
-    '  </g>',
+  function playAnim(name, durationMs) {
+    if (!ANIMS[name]) name = 'idle';
+    state.anim = name;
+    state.frame = 0;
+    state.lastFrameAt = Date.now();
+    state.animUntil = durationMs ? (Date.now() + durationMs) : 0;
+    if (root) {
+      root.className = 'baby-pet' +
+        (state.sleeping ? ' is-night' : '') +
+        (state.walkDir < 0 ? ' is-flip' : '') +
+        (name !== 'idle' ? ' is-' + name : '');
+    }
+    applyFrame(ANIMS[name].row, 0);
+  }
 
-    '  <g class="bp-body">',
-    '    <path class="bp-onesie" d="M52 118 Q52 106 64 106 H96 Q108 106 108 118 V154 Q108 174 80 174 Q52 174 52 154 Z"/>',
-    '    <ellipse class="bp-belly" cx="80" cy="147" rx="19" ry="14"/>',
-    '    <path class="bp-star" d="M80 132 l3.2 6.6 7.2 1 -5.2 5.1 1.2 7.2 -6.4-3.4 -6.4 3.4 1.2-7.2 -5.2-5.1 7.2-1 z"/>',
-    '  </g>',
+  function setSleeping(on) {
+    state.sleeping = !!on;
+    if (state.sleeping) {
+      state.walking = false;
+      state.walkDir = 1;
+      playAnim('idle', 0);
+    } else {
+      playAnim('jump', 1200);
+    }
+  }
 
-    '  <g class="bp-head-tilt">',
-    '    <g class="bp-head">',
-    '      <g class="bp-ear left">',
-    '        <path class="bp-ear-outer" d="M42 52 Q36 23 61 36 Z"/>',
-    '        <path class="bp-ear-inner" d="M47 46 Q45 32 57 39 Z"/>',
-    '      </g>',
-    '      <g class="bp-ear right">',
-    '        <path class="bp-ear-outer" d="M118 52 Q124 23 99 36 Z"/>',
-    '        <path class="bp-ear-inner" d="M113 46 Q115 32 103 39 Z"/>',
-    '      </g>',
-    '      <circle class="bp-face" cx="80" cy="80" r="46"/>',
-    '      <g class="bp-ahoge"><path d="M80 35 Q82 19 92 15 Q104 12 100 24"/></g>',
+  function emitBits(kind, count) {
+    if (!hearts) return;
+    var n = count || 2;
+    for (var i = 0; i < n; i += 1) {
+      var el = document.createElement('i');
+      el.className = 'bp-bit ' + (kind === 'zzz' ? 'is-zzz' : (kind === 'spark' ? 'is-spark' : 'is-heart'));
+      el.textContent = kind === 'zzz' ? 'z' : (kind === 'spark' ? '✦' : '♡');
+      el.style.left = Math.round(rand(22, 68)) + '%';
+      el.style.animationDelay = (i * 0.14) + 's';
+      hearts.appendChild(el);
+      (function (node) {
+        setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 1400);
+      })(el);
+    }
+  }
 
-    '      <g class="bp-eye left">',
-    '        <ellipse class="bp-sclera" cx="63" cy="80" rx="8" ry="10"/>',
-    '        <g class="bp-pupil">',
-    '          <ellipse class="bp-pupil-dark" cx="63" cy="81" rx="5.4" ry="7.8"/>',
-    '          <circle class="bp-glint" cx="61" cy="77" r="2.2"/>',
-    '        </g>',
-    '      </g>',
-    '      <g class="bp-eye right">',
-    '        <ellipse class="bp-sclera" cx="97" cy="80" rx="8.4" ry="10.4"/>',
-    '        <g class="bp-pupil">',
-    '          <ellipse class="bp-pupil-dark" cx="97" cy="81" rx="5.8" ry="8.2"/>',
-    '          <circle class="bp-glint" cx="95" cy="76.5" r="2.3"/>',
-    '        </g>',
-    '      </g>',
+  function say(text, hold) {
+    if (!bubble || !text) return;
+    bubble.textContent = text;
+    bubble.classList.add('is-on');
+    clearTimeout(state.bubbleTimer);
+    state.bubbleTimer = setTimeout(function () {
+      if (bubble) bubble.classList.remove('is-on');
+    }, hold || 2800);
+  }
 
-    '      <ellipse class="bp-blush" cx="49" cy="96" rx="8.5" ry="4.5"/>',
-    '      <ellipse class="bp-blush" cx="111" cy="96" rx="8.5" ry="4.5"/>',
-    '      <path class="bp-mouth" d="M73 95 Q80 101 87 95"/>',
-    '      <circle class="bp-drool" cx="91" cy="103" r="2.4"/>',
-    '    </g>',
-    '  </g>',
-    '  <g class="bp-arm left">',
-    '    <path class="bp-arm-limb" d="M52 122 Q44 134 46 150"/>',
-    '    <circle class="bp-hand" cx="46" cy="152" r="5"/>',
-    '  </g>',
-    '  <g class="bp-arm right">',
-    '    <path class="bp-arm-limb" d="M108 122 Q116 134 114 150"/>',
-    '    <circle class="bp-hand" cx="114" cy="152" r="5"/>',
-    '  </g>',
-    '</svg>'
-  ].join('');
+  function toggleMenu(show) {
+    if (!menu) return;
+    var next = (typeof show === 'boolean') ? show : menu.hidden;
+    menu.hidden = !next;
+  }
+
+  /* ---------------- 位置与拖动 ---------------- */
+  function loadPos() {
+    try {
+      var raw = global.localStorage.getItem(POS_KEY);
+      if (!raw) return null;
+      var p = JSON.parse(raw);
+      return (p && typeof p.left === 'number' && typeof p.top === 'number') ? p : null;
+    } catch (e) { return null; }
+  }
+  function savePos() {
+    if (!state.pos) return;
+    try { global.localStorage.setItem(POS_KEY, JSON.stringify(state.pos)); } catch (e) { /* 忽略 */ }
+  }
+  function applyPos() {
+    if (!root || !spaceHome || !state.pos) return;
+    var hr = spaceHome.getBoundingClientRect();
+    var pr = root.getBoundingClientRect();
+    var maxL = Math.max(8, hr.width - (pr.width || 88) - 8);
+    var maxT = Math.max(8, hr.height - (pr.height || 102) - 72);
+    state.pos.left = Math.max(8, Math.min(maxL, state.pos.left));
+    state.pos.top = Math.max(8, Math.min(maxT, state.pos.top));
+    root.style.right = 'auto';
+    root.style.bottom = 'auto';
+    root.style.left = state.pos.left + 'px';
+    root.style.top = state.pos.top + 'px';
+  }
+
+  function startWalk() {
+    if (!root || !spaceHome) return;
+    state.sleeping = false;
+    state.walking = true;
+    state.walkDir = Math.random() < 0.5 ? 1 : -1;
+    state.walkUntil = Date.now() + 3400;
+    if (!state.pos) {
+      var hr = spaceHome.getBoundingClientRect();
+      var pr = root.getBoundingClientRect();
+      state.pos = { left: pr.left - hr.left, top: pr.top - hr.top };
+    }
+    playAnim('walk', 3400);
+    say(pick(LINES.walk), 2200);
+  }
+
+  /* ---------------- 主循环（序列帧 + 散步） ---------------- */
+  function tick() {
+    var now = Date.now();
+    if (!root || !phaseIsSpace()) return;
+
+    /* 散步位移 */
+    if (state.walking && state.pos && spaceHome) {
+      if (now >= state.walkUntil || state.drag) {
+        state.walking = false;
+        state.walkDir = 1;
+        playAnim('idle', 0);
+      } else {
+        var hr = spaceHome.getBoundingClientRect();
+        var maxL = Math.max(8, hr.width - 96);
+        state.pos.left += state.walkDir * 1.4;
+        if (state.pos.left <= 8) { state.pos.left = 8; state.walkDir = 1; }
+        if (state.pos.left >= maxL) { state.pos.left = maxL; state.walkDir = -1; }
+        applyPos();
+      }
+    }
+
+    /* 动作到期回待机 */
+    if (state.anim !== 'idle' && state.animUntil && now >= state.animUntil) {
+      state.walkDir = 1;
+      playAnim('idle', 0);
+    }
+
+    /* 推进精灵帧 */
+    var cfg = ANIMS[state.anim] || ANIMS.idle;
+    var stepMs = 1000 / cfg.fps;
+    if (now - state.lastFrameAt >= stepMs) {
+      state.lastFrameAt = now;
+      state.frame += 1;
+      if (state.frame >= cfg.frames) {
+        if (cfg.loop) {
+          state.frame = 0;
+        } else {
+          state.frame = 0;
+          state.walkDir = 1;
+          playAnim('idle', 0);
+        }
+      }
+      applyFrame(cfg.row, state.frame);
+    }
+
+    /* 夜间空闲自动入睡 */
+    if (!state.sleeping && isNightHour() && state.anim === 'idle' && !state.drag && Math.random() < 0.004) {
+      setSleeping(true);
+    }
+
+    /* 低频随机自言自语 */
+    if (now >= state.nextTalkAt && !document.hidden && !state.drag) {
+      state.nextTalkAt = now + rand(110000, 210000);
+      if (state.sleeping) {
+        emitBits('zzz', 2);
+      } else {
+        say(pick(isNightHour() ? LINES.night : LINES.day), 3000);
+      }
+    }
+  }
+
+  /* ---------------- 交互事件 ---------------- */
+  function handleTap() {
+    toggleMenu(false);
+    if (state.sleeping) {
+      setSleeping(false);
+      emitBits('spark', 3);
+      say(pick(LINES.wake), 2600);
+      return;
+    }
+    var next = pick(TAP_POOL);
+    playAnim(next, 1400);
+    emitBits(Math.random() < 0.35 ? 'spark' : 'heart', 3);
+    say(pick(LINES.tap), 2400);
+  }
+
+  function handleMenuAction(act) {
+    toggleMenu(false);
+    if (act === 'feed') {
+      state.sleeping = false;
+      state.mood = Math.min(100, state.mood + 10);
+      try { global.localStorage.setItem(MOOD_KEY, String(state.mood)); } catch (e) { /* 忽略 */ }
+      playAnim('clap', 1400);
+      emitBits('heart', 4);
+      say(pick(LINES.feed), 2600);
+    } else if (act === 'sleep') {
+      if (state.sleeping) {
+        setSleeping(false);
+        say(pick(LINES.wake), 2400);
+      } else {
+        setSleeping(true);
+        emitBits('zzz', 3);
+        say(pick(LINES.sleep), 2600);
+      }
+    } else if (act === 'walk') {
+      startWalk();
+    } else if (act === 'act') {
+      state.sleeping = false;
+      playAnim(pick(TAP_POOL), 1500);
+      emitBits('spark', 3);
+    }
+  }
+
+  function bindEvents() {
+    root.addEventListener('pointerdown', function (e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('.bp-menu')) return;
+      var hr = spaceHome.getBoundingClientRect();
+      var pr = root.getBoundingClientRect();
+      state.moved = false;
+      state.longFired = false;
+      clearTimeout(state.longTimer);
+      state.longTimer = setTimeout(function () {
+        state.longFired = true;
+        toggleMenu(true);
+      }, 520);
+      state.drag = {
+        id: e.pointerId,
+        sx: e.clientX, sy: e.clientY,
+        lx: e.clientX,
+        left: pr.left - hr.left,
+        top: pr.top - hr.top
+      };
+      root.classList.add('is-hold');
+      try { root.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+    });
+
+    root.addEventListener('pointermove', function (e) {
+      var d = state.drag;
+      if (!d || d.id !== e.pointerId) return;
+      var dx = e.clientX - d.sx;
+      var dy = e.clientY - d.sy;
+      if (!state.moved && Math.hypot(dx, dy) < 6) return;
+      clearTimeout(state.longTimer);
+      state.moved = true;
+      state.walking = false;
+      toggleMenu(false);
+      root.classList.remove('is-hold');
+      root.classList.add('is-dragging');
+      if (state.anim !== 'jump') playAnim('jump', 0);
+      var tilt = Math.max(-10, Math.min(10, (e.clientX - d.lx) * 0.7));
+      d.lx = e.clientX;
+      root.style.setProperty('--bp-tilt', tilt.toFixed(1) + 'deg');
+      state.pos = { left: d.left + dx, top: d.top + dy };
+      applyPos();
+    });
+
+    function endDrag(e) {
+      var d = state.drag;
+      if (!d || d.id !== e.pointerId) return;
+      clearTimeout(state.longTimer);
+      state.drag = null;
+      root.classList.remove('is-hold', 'is-dragging');
+      root.style.removeProperty('--bp-tilt');
+      if (state.moved) {
+        state.suppressClickUntil = Date.now() + 300;
+        savePos();
+        playAnim('idle', 0);
+        say(pick(LINES.drag), 2000);
+      }
+    }
+    root.addEventListener('pointerup', endDrag);
+    root.addEventListener('pointercancel', endDrag);
+
+    root.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var menuBtn = e.target && e.target.closest ? e.target.closest('[data-bp-act]') : null;
+      if (menuBtn) {
+        handleMenuAction(menuBtn.getAttribute('data-bp-act'));
+        return;
+      }
+      if (state.longFired || Date.now() < state.suppressClickUntil) {
+        state.longFired = false;
+        return;
+      }
+      handleTap();
+    });
+
+    root.addEventListener('dblclick', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleMenu();
+    });
+
+    document.addEventListener('click', function (e) {
+      if (menu && !menu.hidden && !e.target.closest('#babyPet')) toggleMenu(false);
+    });
+  }
 
   function init() {
     if (state.inited) return;
@@ -138,348 +384,39 @@
     if (!spaceHome) return;
     state.inited = true;
 
-    root = document.createElement('button');
-    root.type = 'button';
+    root = document.createElement('div');
     root.className = 'baby-pet';
     root.id = 'babyPet';
-    root.setAttribute('aria-label', '和小团子玩');
-    root.innerHTML = SVG +
-      '<span class="bp-bubble" role="status" aria-live="polite"></span>' +
-      '<span class="bp-hearts" aria-hidden="true"></span>';
-    spaceHome.appendChild(root);
+    root.setAttribute('role', 'button');
+    root.setAttribute('tabindex', '0');
+    root.setAttribute('aria-label', '小布布，点一下互动，长按或双击打开小菜单');
+    root.innerHTML = [
+      '<span class="bp-bubble" aria-live="polite"></span>',
+      '<div class="bp-menu" hidden role="menu" aria-label="小布布互动">',
+      '  <button type="button" data-bp-act="feed">喂食</button>',
+      '  <button type="button" data-bp-act="walk">散步</button>',
+      '  <button type="button" data-bp-act="sleep">睡觉</button>',
+      '  <button type="button" data-bp-act="act">换动作</button>',
+      '</div>',
+      '<span class="bp-hearts" aria-hidden="true"></span>',
+      '<span class="bp-shadow" aria-hidden="true"></span>',
+      '<div class="bp-sprite" aria-hidden="true"></div>'
+    ].join('');
 
+    spaceHome.appendChild(root);
+    sprite = root.querySelector('.bp-sprite');
     bubble = root.querySelector('.bp-bubble');
     hearts = root.querySelector('.bp-hearts');
+    menu = root.querySelector('.bp-menu');
 
-    if (isNight()) root.classList.add('is-night');
-    restorePos();
-    bindDrag();
-    bindTap();
-    bindLook();
-    startBlink();
-    startIdle();
-    startTalking();
-    watchNote();
+    state.pos = loadPos();
+    if (state.pos) applyPos();
+    if (isNightHour()) state.sleeping = true;
+    playAnim('idle', 0);
 
-    setTimeout(function () { if (!state.greeted) greet(); }, 12000);
-    setTimeout(function () {
-      if (state.pos) return;
-      try {
-        if (global.sessionStorage.getItem(HINT_KEY)) return;
-        global.sessionStorage.setItem(HINT_KEY, '1');
-      } catch (e) { /* 忽略 */ }
-      say('可以把我拖走哦', 3400);
-    }, 4500);
-    setTimeout(restatePos, 300);
-    global.addEventListener('resize', restatePos);
-  }
-
-  /* ---------------- 位置 ---------------- */
-  function homeRect() { return spaceHome.getBoundingClientRect(); }
-
-  function clampPos(left, top) {
-    var h = homeRect();
-    var w = root.offsetWidth || 72;
-    var ph = root.offsetHeight || 86;
-    var maxLeft = Math.max(8, h.width - w - 8);
-    var maxTop = Math.max(8, h.height - ph - 74);
-    return {
-      left: Math.min(Math.max(8, left), maxLeft),
-      top: Math.min(Math.max(8, top), maxTop)
-    };
-  }
-
-  function place(left, top) {
-    var p = clampPos(left, top);
-    root.style.left = p.left + 'px';
-    root.style.top = p.top + 'px';
-    root.style.bottom = 'auto';
-    state.pos = p;
-  }
-  function restatePos() { if (state.pos) place(state.pos.left, state.pos.top); }
-
-  function restorePos() {
-    var saved = null;
-    try { saved = JSON.parse(global.localStorage.getItem(POS_KEY) || 'null'); } catch (e) { saved = null; }
-    if (saved && typeof saved.left === 'number' && typeof saved.top === 'number') place(saved.left, saved.top);
-  }
-  function savePos() {
-    try { global.localStorage.setItem(POS_KEY, JSON.stringify(state.pos)); } catch (e) { /* 忽略 */ }
-  }
-
-  /* ---------------- 拖动 ---------------- */
-  function bindDrag() {
-    root.addEventListener('pointerdown', function (e) {
-      if (e.button !== undefined && e.button !== 0) return;
-      if (!e.isPrimary && e.isPrimary !== undefined) return;
-      var h = homeRect();
-      var r = root.getBoundingClientRect();
-      state.drag = {
-        id: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        left: r.left - h.left,
-        top: r.top - h.top,
-        moved: false
-      };
-      state.moved = false;
-      root.classList.add('is-hold');
-      clearMicro();
-      try { root.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
-    });
-
-    root.addEventListener('pointermove', function (e) {
-      var d = state.drag;
-      if (!d || d.id !== e.pointerId) return;
-      var dx = e.clientX - d.startX;
-      var dy = e.clientY - d.startY;
-      if (!d.moved && Math.sqrt(dx * dx + dy * dy) < 6) return;
-      d.moved = true;
-      state.moved = true;
-      root.classList.add('is-dragging');
-      root.classList.remove('is-hold');
-      place(d.left + dx, d.top + dy);
-      var tilt = Math.max(-10, Math.min(10, dx / 12));
-      root.style.setProperty('--bp-tilt', tilt.toFixed(2) + 'deg');
-      e.preventDefault();
-    });
-
-    function endDrag(e) {
-      var d = state.drag;
-      if (!d || d.id !== e.pointerId) return;
-      state.drag = null;
-      root.classList.remove('is-dragging', 'is-hold');
-      root.style.removeProperty('--bp-tilt');
-      if (d.moved) {
-        state.suppressClickUntil = Date.now() + 320;
-        state.lastInteractAt = Date.now();
-        savePos();
-        if (Math.random() < 0.45) say(pick(LINES.drag), 2200);
-        burst('heart', 2);
-      } else {
-        state.suppressClickUntil = 0;
-      }
-    }
-    root.addEventListener('pointerup', endDrag);
-    root.addEventListener('pointercancel', endDrag);
-    root.addEventListener('lostpointercapture', function () {
-      if (state.drag) { state.drag = null; root.classList.remove('is-dragging', 'is-hold'); }
-    });
-  }
-
-  /* ---------------- 点击 / 动作 ---------------- */
-  function bindTap() {
-    root.addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (Date.now() < state.suppressClickUntil) return;
-      tap();
-    });
-    root.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-  }
-
-  function tap() {
-    var now = Date.now();
-    if (now - state.lastActionAt < 700) return;
-    state.lastActionAt = now;
-    state.lastInteractAt = now;
-
-    var pool = ACTIONS.filter(function (a) { return a !== state.lastAction; });
-    var action = pool[Math.floor(Math.random() * pool.length)];
-    state.lastAction = action;
-    play(action);
-    if (Math.random() < 0.72) say(pick(LINES.tap), 1900);
-    if (Math.random() < 0.4) burst('heart', 3);
-    else burst('spark', 2);
-  }
-
-  function play(action) {
-    clearMicro();
-    ACTIONS.forEach(function (name) { root.classList.remove(name); });
-    void root.offsetWidth;
-    root.classList.add(action);
-    state.actionUntil = Date.now() + 1250;
-    setTimeout(function () {
-      root.classList.remove(action);
-      state.actionUntil = Date.now() + 300;
-    }, 1200);
-  }
-
-  /* ---------------- 待机小动作 ---------------- */
-  function clearMicro() {
-    ['is-ear-twitch', 'is-tilt', 'is-foot-tap', 'is-arm-sway'].forEach(function (name) {
-      root.classList.remove(name);
-    });
-  }
-
-  function startIdle() {
-    function loop() {
-      state.idleTimer = setTimeout(function () {
-        if (canIdle()) micro();
-        loop();
-      }, rand(2400, 5200));
-    }
-    loop();
-  }
-
-  function canIdle() {
-    if (document.hidden || state.drag) return false;
-    if (!phaseIsSpace()) return false;
-    if (document.body.classList.contains('memories-open')) return false;
-    var panel = document.getElementById('bubuFeaturePanel');
-    if (panel && !panel.hidden) return false;
-    if (Date.now() < state.actionUntil) return false;
-    return true;
-  }
-
-  function micro() {
-    var roll = Math.random();
-    if (roll < 0.30) twitch('is-ear-twitch', 420);
-    else if (roll < 0.55) glance();
-    else if (roll < 0.72) twitch('is-tilt', 900);
-    else if (roll < 0.86) twitch('is-foot-tap', 520);
-    else if (roll < 0.95) twitch('is-arm-sway', 720);
-    else if (roll < 0.98) play('is-yawn');
-    else play('is-hiccup');
-  }
-
-  function twitch(name, ms) {
-    clearMicro();
-    root.classList.add(name);
-    setTimeout(function () { root.classList.remove(name); }, ms);
-  }
-
-  function glance() {
-    var dx = (Math.random() < 0.5 ? -1 : 1) * rand(1.2, 2.4);
-    setLook(dx, rand(-1, 1.2), dx * 1.4);
-    setTimeout(function () { setLook(0, 0, 0); }, 900);
-  }
-
-  /* ---------------- 视线跟随 ---------------- */
-  function setLook(x, y, turn) {
-    root.style.setProperty('--look-x', x.toFixed(2) + 'px');
-    root.style.setProperty('--look-y', y.toFixed(2) + 'px');
-    root.style.setProperty('--head-turn', turn.toFixed(2) + 'deg');
-  }
-
-  function bindLook() {
-    if (!global.addEventListener) return;
-    spaceHome.addEventListener('pointermove', function (e) {
-      if (state.drag || !phaseIsSpace()) return;
-      if (state.lookFrame) return;
-      state.lookFrame = global.requestAnimationFrame(function () {
-        state.lookFrame = 0;
-        var r = root.getBoundingClientRect();
-        var cx = r.left + r.width / 2;
-        var cy = r.top + r.height * 0.45;
-        var dx = Math.max(-1.6, Math.min(1.6, (e.clientX - cx) / 160));
-        var dy = Math.max(-1.4, Math.min(1.4, (e.clientY - cy) / 160));
-        setLook(dx * 1.6, dy * 1.4, dx * 5);
-      });
-    }, { passive: true });
-    spaceHome.addEventListener('pointerleave', function () { setLook(0, 0, 0); });
-  }
-
-  /* ---------------- 说话 ---------------- */
-  function say(text, duration) {
-    if (!text || !bubble) return;
-    bubble.textContent = text;
-    bubble.classList.add('is-on');
-    root.classList.add('is-talk');
-    clearTimeout(state.talkTimer);
-    state.talkTimer = setTimeout(function () { root.classList.remove('is-talk'); }, 620);
-    clearTimeout(state.bubbleTimer);
-    state.bubbleTimer = setTimeout(function () {
-      bubble.classList.remove('is-on');
-    }, duration || 2600);
-  }
-
-  function greet() {
-    state.greeted = true;
-    try {
-      if (global.sessionStorage.getItem(GREET_KEY)) return;
-      global.sessionStorage.setItem(GREET_KEY, '1');
-    } catch (e) { /* 忽略 */ }
-    say(isNight() ? '宝宝来陪你们睡觉啦' : '宝宝来啦～', 3200);
-    burst('heart', 3);
-  }
-
-  function randomLine() {
-    var h = nowHour();
-    var pool = LINES.day;
-    if (h >= 5 && h < 10) pool = LINES.morning;
-    else if (h >= 22 || h < 5) pool = LINES.night;
-
-    if (Math.random() < 0.22 && global.SpaceApp && SpaceApp.daysSince) {
-      var days = 0;
-      try { days = SpaceApp.daysSince(); } catch (e) { days = 0; }
-      if (days > 0) return '宝宝陪你们第 ' + days + ' 天啦';
-    }
-    return pick(pool);
-  }
-
-  function canSpeak() {
-    if (document.hidden) return false;
-    if (!phaseIsSpace()) return false;
-    if (document.body.classList.contains('memories-open')) return false;
-    var panel = document.getElementById('bubuFeaturePanel');
-    if (panel && !panel.hidden) return false;
-    if (state.drag) return false;
-    if (Date.now() - state.lastInteractAt < 45000) return false;
-    return true;
-  }
-
-  function startTalking() {
-    state.nextTalkAt = Date.now() + rand(100000, 180000);
-    state.talkTimer = setInterval(function () {
-      if (Date.now() < state.nextTalkAt) return;
-      if (!canSpeak()) {
-        state.nextTalkAt = Date.now() + 20000;
-        return;
-      }
-      say(randomLine(), 3600);
-      burst('heart', 1);
-      state.nextTalkAt = Date.now() + rand(120000, 260000);
-    }, 10000);
-  }
-
-  /* ---------------- 眨眼 ---------------- */
-  function startBlink() {
-    function schedule() {
-      state.blinkTimer = setTimeout(function () {
-        if (!document.hidden && phaseIsSpace()) {
-          root.classList.add('is-blink');
-          setTimeout(function () { root.classList.remove('is-blink'); }, 120);
-        }
-        schedule();
-      }, rand(3200, 6800));
-    }
-    schedule();
-  }
-
-  /* ---------------- 爱心 / 星星 ---------------- */
-  function burst(kind, count) {
-    if (!hearts) return;
-    for (var i = 0; i < count; i += 1) {
-      var bit = document.createElement('i');
-      bit.className = 'bp-bit ' + (kind === 'spark' ? 'is-spark' : 'is-heart');
-      bit.textContent = kind === 'spark' ? '✦' : '♡';
-      bit.style.left = rand(18, 74).toFixed(1) + '%';
-      bit.style.animationDelay = (i * 90) + 'ms';
-      hearts.appendChild(bit);
-      (function (node) {
-        setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 1400);
-      })(bit);
-    }
-  }
-
-  /* ---------------- 有便签时往上让一点 ---------------- */
-  function watchNote() {
-    var note = document.getElementById('bubuNoteWidget');
-    if (!note || !global.MutationObserver) return;
-    function sync() { root.classList.toggle('has-note', !note.hidden); }
-    sync();
-    new global.MutationObserver(sync).observe(note, { attributes: true, attributeFilter: ['hidden'] });
+    bindEvents();
+    global.addEventListener('resize', applyPos);
+    setInterval(tick, 40);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
