@@ -1,0 +1,10 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "apkUrl": "https://github.com/catandfish111/CAT-FISH/releases/download/v1.0.0/catfish-space-v1.0.0.apk",
+  "fallbackUrl": "https://catandfish111.github.io/CAT-FISH/apk/catfish-space-latest.apk",
+  "sha256": "baa3b0be2690cba4519b56f74565acabfbcf9671d4698d65d7564c7799dcb437",
+  "size": 8798872,
+  "notes": "v1.0.0 首个手机正式版：离线秒开、云端加密同步、多图回忆、时光胶囊、100支心动约会签、正倒计时番茄钟、内置一键联网更新",
+  "publishedAt": "2026-12-01"
+}
