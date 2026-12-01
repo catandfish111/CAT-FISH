@@ -351,17 +351,26 @@
     });
   }
 
-  /* 首页那个小倒计时：状态在云端（space-app.js），这里只负责显示 */
+  /* 首页那个小倒计时 / 正向计时：状态在云端（space-app.js），这里只负责显示 */
   function updateBubuCountdown() {
     var t = (typeof SpaceApp !== 'undefined' && SpaceApp.state && SpaceApp.state.timer) || null;
     var runningTimer = !!(t && t.running);
     if (bubuCountdown) bubuCountdown.hidden = !runningTimer;
     if (!runningTimer) return;
-    if (bubuCountdownMode) bubuCountdownMode.textContent = t.mode === 'break' ? '休息' : '专注';
+    var isCountup = t.mode === 'countup';
+    if (bubuCountdownMode) bubuCountdownMode.textContent = isCountup ? '计时' : (t.mode === 'break' ? '休息' : '专注');
     if (bubuCountdownClock) {
-      var left = Math.max(0, Math.ceil((t.endsAt - Date.now()) / 1000));
-      var mm = Math.floor(left / 60), ss = left % 60;
-      bubuCountdownClock.textContent = (mm < 10 ? '0' + mm : mm) + ':' + (ss < 10 ? '0' + ss : ss);
+      var sec = isCountup
+        ? Math.max(0, (Number(t.elapsed) || 0) + (t.startedAt ? Math.floor((Date.now() - t.startedAt) / 1000) : 0))
+        : Math.max(0, Math.ceil((t.endsAt - Date.now()) / 1000));
+      var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+      if (sec >= 3600) {
+        var hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
+        bubuCountdownClock.textContent = pad(hh) + ':' + pad(mm) + ':' + pad(ss);
+      } else {
+        var m2 = Math.floor(sec / 60), s2 = sec % 60;
+        bubuCountdownClock.textContent = pad(m2) + ':' + pad(s2);
+      }
     }
   }
 

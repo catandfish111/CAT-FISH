@@ -59,7 +59,7 @@
     profile: { startDate: '', title: '' },
     notes: [], reminders: [], wishes: [], memories: [],
     access: null,
-    timer: { running: false, mode: 'focus', endsAt: 0, duration: 1500, by: '' },
+    timer: { running: false, mode: 'focus', endsAt: 0, duration: 1500, startedAt: 0, elapsed: 0, by: '' },
     mood: { missCount: 0, lastMissBy: '', lastMissAt: 0, moods: {}, decide: DEFAULT_DECIDE.slice() }
   };
 
@@ -160,11 +160,14 @@
     var access = pullDoc('access', null);
     state.access = (access && (access.hash || access.password)) ? access : null;
     var timer = pullDoc('timer', {});
+    var tMode = (timer.mode === 'break' || timer.mode === 'countup') ? timer.mode : 'focus';
     state.timer = {
       running: !!timer.running,
-      mode: timer.mode === 'break' ? 'break' : 'focus',
+      mode: tMode,
       endsAt: Number(timer.endsAt) || 0,
       duration: Number(timer.duration) || 1500,
+      startedAt: Number(timer.startedAt) || 0,
+      elapsed: Number(timer.elapsed) || 0,
       by: typeof timer.by === 'string' ? timer.by : ''
     };
     var mood = pullDoc('mood', {});
@@ -577,21 +580,54 @@
     if (!state.timer.running) return 0;
     return Math.max(0, Math.ceil((state.timer.endsAt - Date.now()) / 1000));
   }
+  function timerElapsed() {
+    var base = Math.max(0, Number(state.timer.elapsed) || 0);
+    if (!state.timer.running || !state.timer.startedAt) return base;
+    return Math.max(0, base + Math.floor((Date.now() - state.timer.startedAt) / 1000));
+  }
   function fmt(seconds) {
     var s = Math.max(0, Math.floor(seconds || 0));
     var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+    if (s >= 3600) {
+      var h = Math.floor(s / 3600);
+      var m = Math.floor((s % 3600) / 60);
+      return pad(h) + ':' + pad(m) + ':' + pad(s % 60);
+    }
     return pad(Math.floor(s / 60)) + ':' + pad(s % 60);
   }
   function renderTimer() {
+    var isCountup = state.timer.mode === 'countup';
+    var html = intro('一起专注一会儿', '倒计时与正向计时状态都在云端，另一边也看得到');
+    html += '<div class="timer-kind-tabs">' +
+      '<button type="button" class="' + (!isCountup ? 'is-on' : '') + '" data-timer-kind="countdown">倒计时</button>' +
+      '<button type="button" class="' + (isCountup ? 'is-on' : '') + '" data-timer-kind="countup">正向计时</button>' +
+      '</div>';
+
+    if (isCountup) {
+      var elapsed = timerElapsed();
+      var secPct = state.timer.running ? Math.round(((elapsed % 60) / 60) * 100) : 0;
+      html += '<div class="bubu-timer-card">' +
+        '<span class="bubu-timer-mode">' + (state.timer.running ? '正向计时中' : (elapsed > 0 ? '已暂停' : '准备开始')) + '</span>' +
+        '<strong id="panelTimerClock">' + fmt(elapsed) + '</strong>' +
+        '<div class="timer-bar"><div class="timer-bar-fill" id="panelTimerBar" style="width:' + secPct + '%"></div></div>' +
+        '<p class="timer-countup-hint">从 00:00 开始累计，适合不限时学习、看书或一起发呆</p>' +
+        '</div>';
+      html += '<div class="bubu-form-actions"><button class="bubu-primary" type="button" data-timer-toggle>' +
+        (state.timer.running ? '暂停' : (elapsed > 0 ? '继续' : '开始计时')) + '</button><button type="button" data-timer-reset>清零</button></div>';
+      if (state.timer.running && state.timer.by) {
+        html += '<p class="panel-note">这一轮正向计时是 ' + esc(identityLabel(state.timer.by)) + ' 开的。</p>';
+      }
+      return html;
+    }
+
     var remaining = timerRemaining();
     var totalSec = state.timer.duration || 1500;
     var pct = state.timer.running ? Math.max(0, Math.min(100, Math.round(((totalSec - remaining) / totalSec) * 100))) : 0;
     var mode = state.timer.mode === 'break' ? '休息' : '专注';
-    var html = intro('一起专注一会儿', '番茄钟状态在云端，谁开的另一边也看得到');
     html += '<div class="bubu-timer-card">' +
       '<span class="bubu-timer-mode">' + (state.timer.running ? mode + '中' : '还没开始') + '</span>' +
       '<strong id="panelTimerClock">' + (state.timer.running ? fmt(remaining) : fmt(totalSec)) + '</strong>' +
-      '<div class="timer-bar"><div class="timer-bar-fill" style="width:' + pct + '%"></div></div>' +
+      '<div class="timer-bar"><div class="timer-bar-fill" id="panelTimerBar" style="width:' + pct + '%"></div></div>' +
       '<div class="quick-pills">' +
       '<button type="button" data-timer-preset="15">15 分钟</button>' +
       '<button type="button" data-timer-preset="25">25 分钟</button>' +
@@ -1065,30 +1101,55 @@
     }
 
     /* 番茄钟 */
+    var kindBtn = hit('[data-timer-kind]');
+    if (kindBtn) {
+      var kind = kindBtn.getAttribute('data-timer-kind');
+      if (kind === 'countup' && state.timer.mode !== 'countup') {
+        watchSync(S.set('timer', { running: false, mode: 'countup', endsAt: 0, duration: 0, startedAt: 0, elapsed: 0, by: identity() }))
+          .then(function () { renderPanel('timer', currentBody); });
+      } else if (kind === 'countdown' && state.timer.mode === 'countup') {
+        watchSync(S.set('timer', { running: false, mode: 'focus', endsAt: 0, duration: 1500, startedAt: 0, elapsed: 0, by: identity() }))
+          .then(function () { renderPanel('timer', currentBody); });
+      }
+      return true;
+    }
     var presetBtn = hit('[data-timer-preset]');
     if (presetBtn) {
       var pVal = presetBtn.getAttribute('data-timer-preset') || '25';
       var isBreak = pVal.indexOf('break') >= 0;
       var mins = parseInt(pVal, 10) || 25;
-      watchSync(S.set('timer', { running: true, mode: isBreak ? 'break' : 'focus', endsAt: Date.now() + mins * 60000, duration: mins * 60, by: identity() }))
+      watchSync(S.set('timer', { running: true, mode: isBreak ? 'break' : 'focus', endsAt: Date.now() + mins * 60000, duration: mins * 60, startedAt: 0, elapsed: 0, by: identity() }))
         .then(function () { toast((isBreak ? '休息 ' : '专注 ') + mins + ' 分钟开始'); renderPanel('timer', currentBody); });
       return true;
     }
     if (hit('[data-timer-toggle]')) {
+      if (state.timer.mode === 'countup') {
+        if (state.timer.running) {
+          var curElapsed = timerElapsed();
+          watchSync(S.set('timer', { running: false, mode: 'countup', endsAt: 0, duration: 0, startedAt: 0, elapsed: curElapsed, by: identity() }))
+            .then(function () { renderPanel('timer', currentBody); });
+        } else {
+          watchSync(S.set('timer', { running: true, mode: 'countup', endsAt: 0, duration: 0, startedAt: Date.now(), elapsed: state.timer.elapsed || 0, by: identity() }))
+            .then(function () { toast('正向计时开始，另一边也会看到'); renderPanel('timer', currentBody); });
+        }
+        return true;
+      }
       if (state.timer.running) {
         var left = timerRemaining();
-        watchSync(S.set('timer', { running: false, mode: state.timer.mode, endsAt: 0, duration: left || state.timer.duration, by: identity() }))
+        watchSync(S.set('timer', { running: false, mode: state.timer.mode, endsAt: 0, duration: left || state.timer.duration, startedAt: 0, elapsed: 0, by: identity() }))
           .then(function () { renderPanel('timer', currentBody); });
       } else {
         var minutesEl = $('timerMinutes');
         var minutes = minutesEl ? Math.min(120, Math.max(1, Number(minutesEl.value) || 25)) : 25;
-        watchSync(S.set('timer', { running: true, mode: 'focus', endsAt: Date.now() + minutes * 60000, duration: minutes * 60, by: identity() }))
+        watchSync(S.set('timer', { running: true, mode: 'focus', endsAt: Date.now() + minutes * 60000, duration: minutes * 60, startedAt: 0, elapsed: 0, by: identity() }))
           .then(function () { toast('专注开始，另一边也会看到'); renderPanel('timer', currentBody); });
       }
       return true;
     }
     if (hit('[data-timer-reset]')) {
-      watchSync(S.set('timer', { running: false, mode: 'focus', endsAt: 0, duration: 1500, by: identity() }))
+      var resetMode = state.timer.mode === 'countup' ? 'countup' : 'focus';
+      var resetDur = resetMode === 'countup' ? 0 : 1500;
+      watchSync(S.set('timer', { running: false, mode: resetMode, endsAt: 0, duration: resetDur, startedAt: 0, elapsed: 0, by: identity() }))
         .then(function () { renderPanel('timer', currentBody); });
       return true;
     }
@@ -1369,14 +1430,27 @@
       }
     });
 
-    /* 番茄钟倒计时：只刷新面板里的数字，不重新渲染整块 */
+    /* 番茄钟倒计时 / 正向计时：只刷新面板里的数字与进度条 */
     setInterval(function () {
+      if (!state.timer.running) return;
+      var isCu = state.timer.mode === 'countup';
+      var sec = isCu ? timerElapsed() : timerRemaining();
+      var text = fmt(sec);
       var clock = $('panelTimerClock');
-      if (clock && state.timer.running) clock.textContent = fmt(timerRemaining());
+      if (clock) clock.textContent = text;
+      var bar = $('panelTimerBar');
+      if (bar) {
+        if (isCu) {
+          bar.style.width = Math.round(((sec % 60) / 60) * 100) + '%';
+        } else {
+          var tot = state.timer.duration || 1500;
+          bar.style.width = Math.max(0, Math.min(100, Math.round(((tot - sec) / tot) * 100))) + '%';
+        }
+      }
       var chip = $('bubuCountdown');
-      if (chip && state.timer.running && !chip.hidden) {
+      if (chip && !chip.hidden) {
         var c = $('bubuCountdownClock');
-        if (c) c.textContent = fmt(timerRemaining());
+        if (c) c.textContent = text;
       }
     }, 1000);
 
