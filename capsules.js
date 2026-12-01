@@ -122,6 +122,11 @@
     if (composing) {
       var presetVal = quickPreset === '1y' ? futureDateStr(0, 1) : (quickPreset === '100d' ? futureDateStr(100, 0) : futureDateStr(30, 0));
       html += '<div class="cap-form">' +
+        '<div class="cap-prompts"><span>写作灵感：</span>' +
+        '  <button type="button" data-cap-prompt="给一年后的我们|一年后的小鱼和小猫，那时候的你们正牵着手在哪里散步呢？记得当时写下这封信的时候……">写给一年后</button>' +
+        '  <button type="button" data-cap-prompt="此刻最开心的小事|今天有一件特别想留给未来再回味的小事：">今日开心小事</button>' +
+        '  <button type="button" data-cap-prompt="一个小约定|等这颗胶囊启封的时候，我们一定要一起去完成这个约定：">未来的约定</button>' +
+        '</div>' +
         '<input class="bubu-field" id="capTitle" type="text" maxlength="40" placeholder="给这颗胶囊起个名字（如：一周年快乐）">' +
         '<textarea class="bubu-field" id="capBody" rows="4" maxlength="500" placeholder="写下想对未来的你们说的话……"></textarea>' +
         '<label class="cap-date-label">解锁日期' +
@@ -249,6 +254,18 @@
       var tab = t.closest('[data-cap-tab]');
       if (tab) { activeTab = tab.getAttribute('data-cap-tab'); render(); return; }
       if (t.closest('[data-cap-compose]')) { composing = !composing; render(); return; }
+      var promptBtn = t.closest('[data-cap-prompt]');
+      if (promptBtn) {
+        var parts = (promptBtn.getAttribute('data-cap-prompt') || '').split('|');
+        var tEl = $('capTitle');
+        var bEl = $('capBody');
+        if (tEl && parts[0]) tEl.value = parts[0];
+        if (bEl && parts[1]) {
+          bEl.value = parts[1];
+          try { bEl.focus(); } catch (err) { /* 忽略 */ }
+        }
+        return;
+      }
       if (t.closest('[data-cap-go-settings]') && global.SpaceRouter) { global.SpaceRouter.go('settings'); return; }
       var q = t.closest('[data-cap-quick]');
       if (q) {

@@ -661,6 +661,15 @@
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); statMem.parentNode.click(); }
       });
     }
+    var statQuote = document.getElementById('statQuote');
+    if (statQuote && statQuote.parentNode) {
+      statQuote.parentNode.addEventListener('click', function () {
+        if (typeof SpaceApp !== 'undefined' && SpaceApp.nextQuote) SpaceApp.nextQuote();
+      });
+      statQuote.parentNode.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); statQuote.parentNode.click(); }
+      });
+    }
     window.SpaceRouter.dispatch();
   }
 

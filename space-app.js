@@ -52,8 +52,26 @@
   }
   var MOOD_LIST = [
     ['✨', '开心'], ['💗', '想你'], ['🫂', '求抱抱'],
-    ['☀️', '元气'], ['😴', '困困'], ['🍵', '摸鱼']
+    ['☀️', '元气'], ['😴', '困困'], ['🍵', '摸鱼'],
+    ['🍓', '嘴馋'], ['🎧', '听歌中'], ['📚', '认真搬砖'],
+    ['🌧️', '小委屈'], ['🥳', '期待见面'], ['🌙', '准备晚安']
   ];
+  var WISH_IDEAS = [
+    { cat: '去玩', text: '一起看一次鱼嘴湿地长江日落' },
+    { cat: '去玩', text: '去红山动物园看熊猫和杜杜' },
+    { cat: '美食', text: '周末逛菜市场回家煮热乎火锅' },
+    { cat: '日常', text: '攒满一本属于我们的拍立得相册' },
+    { cat: '去玩', text: '去汤山泡一次暖暖的私汤温泉' }
+  ];
+  var NOTE_PHRASES = [
+    ['想你', '今天也在想你呀'],
+    ['早安', '早安，记得好好吃早饭'],
+    ['晚安', '晚安，梦里也要见'],
+    ['抱抱', '隔空给你一个大大的抱抱'],
+    ['散步', '晚上一起去吹风散步吧'],
+    ['充电', '辛苦啦，给你充满电 ♡']
+  ];
+  var quoteOffset = 0;
 
   var state = {
     profile: { startDate: '', title: '' },
@@ -284,10 +302,53 @@
     if (!list.length) return '';
     var today = new Date();
     var dayIndex = Math.floor(new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() / 86400000);
-    return String(list[dayIndex % list.length]);
+    return String(list[(dayIndex + quoteOffset) % list.length]);
+  }
+  function nextQuote() {
+    var list = (CFG.quotes && CFG.quotes.length) ? CFG.quotes : [];
+    if (list.length < 2) return;
+    quoteOffset = (quoteOffset + 1) % list.length;
+    var quoteEl = $('statQuote');
+    if (quoteEl) {
+      quoteEl.style.opacity = '0.35';
+      quoteEl.textContent = dailyQuote();
+      setTimeout(function () { if (quoteEl) quoteEl.style.opacity = '1'; }, 120);
+    }
+  }
+  function renderTimeGreeting() {
+    var el = document.querySelector('.space-eyebrow');
+    if (!el) return;
+    var h = new Date().getHours();
+    var text = '小鱼和小猫 · 一直在一起';
+    if (h >= 5 && h < 11) text = '早安，小鱼和小猫 · 新的一天也要开心';
+    else if (h >= 11 && h < 14) text = '午安，小鱼和小猫 · 记得好好吃午饭';
+    else if (h >= 14 && h < 18) text = '下午好，小鱼和小猫 · 慢慢收集心动';
+    else if (h >= 18 && h < 22) text = '傍晚好，小鱼和小猫 · 晚风在替我想你';
+    else text = '夜深了，小鱼和小猫 · 早点休息做好梦';
+    el.textContent = text;
+  }
+  function renderToolBadges() {
+    var setSub = function (tool, txt) {
+      var el = document.querySelector('[data-space-tool="' + tool + '"] .tool-copy small');
+      if (el) el.textContent = txt;
+    };
+    var wTotal = state.wishes.length;
+    var wDone = state.wishes.filter(function (w) { return w.done; }).length;
+    setSub('wishes', wTotal ? ('已实现 ' + wDone + ' / ' + wTotal + ' 个愿望') : '想一起去做的事');
+    setSub('notes', state.notes.length ? ('已攒下 ' + state.notes.length + ' 张温暖便签') : '留一句给彼此的话');
+    var pendingRem = state.reminders.filter(function (r) { return !r.done; }).length;
+    if (state.timer.running) {
+      setSub('utilities', state.timer.mode === 'countup' ? '正向计时正在运行中' : '番茄钟专注进行中');
+    } else {
+      setSub('utilities', pendingRem ? (pendingRem + ' 条待办提醒 · 番茄钟') : '番茄钟与重要小事');
+    }
+    var decLen = (state.mood.decide && state.mood.decide.length) ? state.mood.decide.length : DEFAULT_DECIDE.length;
+    setSub('decide', decLen + ' 支约会签 · 今天去哪玩');
   }
 
   function renderStats() {
+    renderTimeGreeting();
+    renderToolBadges();
     var msEl = $('statMilestone');
     var msSub = $('statMilestoneSub');
     var memEl = $('statMemory');
@@ -298,8 +359,8 @@
     var ms = nextMilestone();
     if (msEl) msEl.textContent = ms ? ms.label : '还没设置';
     if (msSub) {
-      if (!ms) msSub.textContent = '在「更多」里填开始日期';
-      else if (ms.days === 0) msSub.textContent = '就是今天';
+      if (!ms) msSub.textContent = '去「设置」里填开始日期';
+      else if (ms.days === 0) msSub.textContent = '就是今天 🎉';
       else msSub.textContent = '还有 ' + ms.days + ' 天';
     }
 
@@ -464,6 +525,11 @@
       ['日常', '去玩', '美食'].map(function (c) {
         return '<button type="button" class="wish-cat-pill' + (wishDraftCat === c ? ' is-on' : '') + '" data-wish-cat="' + c + '">' + c + '</button>';
       }).join('') +
+      '</div>' +
+      '<div class="wish-ideas"><span>灵感：</span>' +
+      WISH_IDEAS.map(function (idea) {
+        return '<button type="button" data-wish-idea="' + esc(idea.cat + '|' + idea.text) + '">' + esc(idea.text) + '</button>';
+      }).join('') +
       '</div></div>';
 
     var counts = { all: total, '去玩': 0, '美食': 0, '日常': 0, done: done };
@@ -517,8 +583,8 @@
         return '<button type="button" class="note-color-dot note-c-' + c[0] + (noteDraftColor === c[0] ? ' is-on' : '') + '" data-note-color="' + c[0] + '" title="' + c[1] + '" aria-label="' + c[1] + '"></button>';
       }).join('') +
       '</div><div class="note-moods">' +
-      ['想你', '早安', '晚安', '抱抱'].map(function (m) {
-        return '<button type="button" class="note-mood-btn" data-note-mood="' + m + '">' + m + '</button>';
+      NOTE_PHRASES.map(function (pair) {
+        return '<button type="button" class="note-mood-btn" data-note-mood="' + esc(pair[1]) + '">' + esc(pair[0]) + '</button>';
       }).join('') +
       '</div></div>' +
       '<div class="bubu-form-actions"><button class="bubu-primary" type="button" data-note-save>贴到首页</button>' +
@@ -925,6 +991,19 @@
     }
 
     /* 愿望 */
+    var wishIdeaBtn = hit('[data-wish-idea]');
+    if (wishIdeaBtn) {
+      var parts = (wishIdeaBtn.getAttribute('data-wish-idea') || '').split('|');
+      if (parts[0]) wishDraftCat = parts[0];
+      var iText = parts.slice(1).join('|');
+      renderPanel('wishes', currentBody);
+      var wiIdea = $('wishInput');
+      if (wiIdea) {
+        wiIdea.value = iText;
+        try { wiIdea.focus(); } catch (e) { /* 忽略 */ }
+      }
+      return true;
+    }
     var wishCatBtn = hit('[data-wish-cat]');
     if (wishCatBtn) {
       wishDraftCat = wishCatBtn.getAttribute('data-wish-cat') || '日常';
@@ -1464,6 +1543,7 @@
     handleClick: handleClick,
     handleChange: handleChange,
     refreshUI: refreshUI,
+    nextQuote: nextQuote,
     verifyPassword: verifyPassword,
     unlockHint: function () { return unlockHint; },
     ticketMatches: ticketMatches,
