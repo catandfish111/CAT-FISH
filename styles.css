@@ -1517,3 +1517,24 @@ textarea.bubu-field{min-height:110px;padding:10px 12px;resize:vertical;line-heig
   border-color:var(--sp-accent);color:var(--sp-accent-deep);background:#fff;
 }
 
+/* ===== 手机 App 与一键更新卡片 ===== */
+.apk-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;}
+.apk-ver-pill{
+  padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;
+  background:rgba(131,207,217,.18);color:#2f7d8f;letter-spacing:.03em;
+}
+.apk-release-box{
+  padding:10px 12px;border-radius:12px;margin:8px 0 6px;
+  background:rgba(255,244,248,.92);border:1px solid rgba(223,108,143,.24);
+}
+.apk-release-box b{display:block;font-size:13px;color:var(--sp-accent-deep);}
+.apk-release-box small{display:block;margin-top:2px;font-size:11px;color:var(--sp-muted);}
+.apk-release-box p{margin:6px 0 0;font-size:12px;line-height:1.55;color:var(--sp-ink);}
+.apk-progress-wrap{margin:8px 0 4px;}
+.apk-progress-wrap small{display:block;margin-top:4px;font-size:11px;color:var(--sp-ink-2);}
+.space-nav-item.has-update-dot{position:relative;}
+.space-nav-item.has-update-dot::after{
+  content:"";position:absolute;top:5px;right:14px;width:7px;height:7px;border-radius:50%;
+  background:#e65884;box-shadow:0 0 0 2px rgba(255,255,255,.95);
+}
+

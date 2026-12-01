@@ -779,6 +779,10 @@
       '<div class="bubu-form-actions" style="margin-top:0;"><button type="button" data-open-drawer="bubu">调整布布偏好</button>' +
       '<button type="button" data-open-drawer="actions">打开动作库</button></div></div></div>';
 
+    if (global.AppUpdater && global.AppUpdater.renderCard) {
+      html += global.AppUpdater.renderCard();
+    }
+
     return html;
   }
 
@@ -1234,6 +1238,14 @@
     }
 
     /* 设置 */
+    if (hit('[data-apk-check]')) {
+      if (global.AppUpdater && global.AppUpdater.check) global.AppUpdater.check(false);
+      return true;
+    }
+    if (hit('[data-apk-download]')) {
+      if (global.AppUpdater && global.AppUpdater.startDownload) global.AppUpdater.startDownload();
+      return true;
+    }
     var idChip = hit('[data-identity]');
     if (idChip) {
       setIdentity(idChip.getAttribute('data-identity'));

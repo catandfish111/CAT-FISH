@@ -38,7 +38,7 @@
   (function setupVersionCheck() {
     var meta = document.querySelector('meta[name="app-version"]');
     var localVer = meta ? meta.getAttribute('content') : '';
-    if (!localVer || !window.fetch || location.protocol === 'file:') return;
+    if (!localVer || !window.fetch || location.protocol === 'file:' || window.CatFishAndroid) return;
     var checking = false;
     function checkUpdate() {
       if (checking) return;
