@@ -1710,37 +1710,45 @@ textarea.bubu-field{min-height:110px;padding:10px 12px;resize:vertical;line-heig
   100%{opacity:0;transform:translate(-50%,-62px) scale(.96);}
 }
 
-/* 3. 晴空戳泡泡 */
-.pond-hud{
+/* 3. 切水果 Canvas 舞台 */
+.fruit-mode-row{display:flex;gap:7px;margin-bottom:10px;}
+.fruit-mode-row button{
+  flex:1;padding:7px 8px;border-radius:12px;font-size:11.5px;font-weight:600;
+  background:rgba(255,255,255,.86);border:1px solid var(--sp-line);color:var(--sp-ink-2);
+  transition:all .18s ease;
+}
+.fruit-mode-row button.is-on{
+  background:var(--sp-accent-grad);color:#fff;border-color:transparent;
+  box-shadow:0 4px 12px rgba(223,108,143,.24);
+}
+.fruit-hud{
   display:flex;justify-content:space-between;align-items:center;
-  padding:8px 12px;border-radius:12px;margin-bottom:10px;
-  background:rgba(235,248,255,.85);font-size:12.5px;color:var(--sp-ink-2);
+  padding:8px 13px;border-radius:12px;margin-bottom:10px;
+  background:rgba(235,248,255,.88);font-size:12.5px;color:var(--sp-ink-2);
 }
-.pond-hud b{color:var(--sp-accent-deep);font-size:14px;margin-left:3px;}
-.pond-stage{
-  position:relative;height:270px;border-radius:18px;overflow:hidden;
-  background:linear-gradient(180deg,#cfefff 0%,#eef9ff 62%,#fff1f6 100%);
-  border:1px solid rgba(139,217,247,.38);user-select:none;
+.fruit-hud b{color:var(--sp-accent-deep);font-size:15px;margin-left:4px;}
+.fg-life{font-style:normal;font-size:14px;margin-left:3px;opacity:.22;color:#e6547e;}
+.fg-life.is-on{opacity:1;}
+.fruit-stage{
+  position:relative;height:380px;border-radius:20px;overflow:hidden;
+  background:#443347;border:1.5px solid rgba(255,255,255,.92);
+  box-shadow:inset 0 0 28px rgba(0,0,0,.28),0 10px 22px rgba(56,36,64,.16);
+  user-select:none;-webkit-user-select:none;
 }
-.pond-overlay{
-  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
-  background:rgba(255,255,255,.55);backdrop-filter:blur(4px);text-align:center;padding:16px;
+#fruitCanvas{
+  display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;
 }
-.pond-overlay p{margin:0;font-size:14px;font-weight:600;color:var(--sp-ink);}
-.pond-overlay button{padding:10px 22px;border-radius:999px;font-size:13.5px;font-weight:700;}
-.pond-item{
-  position:absolute;bottom:-60px;border-radius:50%;display:grid;place-items:center;
-  font-size:24px;background:rgba(255,255,255,.78);
-  border:1.5px solid rgba(255,255,255,.96);
-  box-shadow:0 6px 14px rgba(84,132,162,.16);
-  animation:pondRise linear forwards;
+.fruit-overlay{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  padding:20px;text-align:center;
+  background:rgba(36,24,42,.58);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
+  color:#fff;
 }
-.pond-item.is-star{background:rgba(255,248,225,.9);}
-.pond-item.is-heart{background:rgba(255,235,243,.92);}
-.pond-item:active{transform:scale(1.22);}
-@keyframes pondRise{
-  from{transform:translateY(0) scale(.92);opacity:.95;}
-  to{transform:translateY(-350px) scale(1.04);opacity:.2;}
+.fruit-overlay strong{font-size:19px;letter-spacing:.03em;}
+.fruit-overlay p{margin:0;max-width:250px;font-size:12.5px;line-height:1.6;color:rgba(255,255,255,.88);}
+.fruit-overlay button{
+  margin-top:4px;padding:10px 24px;border-radius:999px;font-size:14px;font-weight:700;
+  box-shadow:0 8px 20px rgba(223,108,143,.36);
 }
 
 /* 4. 4-4-6 呼吸引导 */
