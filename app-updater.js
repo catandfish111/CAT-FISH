@@ -206,7 +206,7 @@
   global.__catfishBack = function () {
     var mem = document.getElementById('memoriesPage');
     if (mem && !mem.hidden && global.SpaceRouter) { global.SpaceRouter.back(); return true; }
-    var subIds = ['wishesPage', 'settingsPage', 'capsulesPage'];
+    var subIds = ['wishesPage', 'settingsPage', 'capsulesPage', 'gamesPage'];
     for (var i = 0; i < subIds.length; i++) {
       var el = document.getElementById(subIds[i]);
       if (el && !el.hidden && global.SpaceRouter) { global.SpaceRouter.back(); return true; }

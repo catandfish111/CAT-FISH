@@ -280,8 +280,10 @@ body.access-unlocked #app{visibility:visible;}
 }
 .space-tool-primary::after{background:radial-gradient(circle,rgba(131,207,217,.26) 0%,rgba(131,207,217,0) 70%);width:104px;height:104px;}
 .space-tool-letter{
-  background:linear-gradient(155deg,rgba(255,250,247,.95) 0%,rgba(255,236,243,.88) 100%);
+  grid-column:span 2;min-height:82px;padding:16px 18px;flex-direction:row;align-items:center;gap:14px;
+  background:linear-gradient(135deg,rgba(255,250,247,.95) 0%,rgba(255,236,243,.90) 100%);
 }
+.space-tool-letter .tool-arrow{position:relative;top:auto;right:auto;margin-left:auto;width:30px;height:30px;}
 .space-tool-letter::after{background:radial-gradient(circle,rgba(235,122,158,.22) 0%,rgba(235,122,158,0) 70%);}
 .space-tool-decide::after{background:radial-gradient(circle,rgba(195,168,238,.24) 0%,rgba(195,168,238,0) 70%);}
 .tool-icon{
@@ -1596,4 +1598,182 @@ textarea.bubu-field{min-height:110px;padding:10px 12px;resize:vertical;line-heig
 }
 .bubu-field{transition:border-color .18s ease,box-shadow .18s ease;}
 .bubu-field:focus{border-color:var(--sp-accent);box-shadow:0 0 0 3px rgba(230,116,148,.14);}
+
+/* ===== 解压小游戏组块与独立页 ===== */
+.tool-icon-games{background:linear-gradient(135deg,#7de0c5,#48b8a0);color:#fff;}
+.space-tool-games::after{background:radial-gradient(circle,rgba(116,216,191,.28),transparent 70%);}
+
+.game-tabs{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;
+  padding:5px;border-radius:16px;margin-bottom:14px;
+  background:rgba(255,255,255,.72);border:1px solid var(--sp-line);
+}
+.game-tabs button{
+  padding:8px 4px;border-radius:12px;font-size:12px;font-weight:600;
+  color:var(--sp-ink-2);white-space:nowrap;transition:all .2s ease;
+}
+.game-tabs button.is-on{
+  background:var(--sp-accent-grad);color:#fff;
+  box-shadow:0 5px 12px rgba(223,108,143,.24);
+}
+
+.game-card{
+  padding:16px;border-radius:22px;
+  background:rgba(255,255,255,.92);border:1.5px solid rgba(255,255,255,.96);
+  box-shadow:0 10px 26px rgba(84,132,162,.10);
+}
+.game-card-head{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:10px;
+  margin-bottom:14px;
+}
+.game-card-head b{display:block;font-size:15px;color:var(--sp-ink);}
+.game-card-head small{display:block;margin-top:2px;font-size:11.5px;color:var(--sp-muted);}
+.game-stat-pill{
+  flex:0 0 auto;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:700;
+  background:rgba(131,207,217,.18);color:#2d7d8f;
+}
+.game-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:14px;font-size:12px;color:var(--sp-ink-2);
+}
+.game-foot button{
+  padding:8px 15px;border-radius:999px;font-size:12.5px;font-weight:600;
+  background:rgba(214,154,172,.15);color:var(--sp-ink);
+}
+.game-foot .bubu-primary{
+  background:var(--sp-accent-grad);color:#fff;
+  box-shadow:0 6px 14px rgba(223,108,143,.24);
+}
+
+/* 1. 无限泡泡纸 */
+.bubble-grid{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;
+  padding:12px;border-radius:18px;touch-action:none;user-select:none;
+  background:linear-gradient(145deg,#eef9ff,#fff4f8);
+  border:1px solid rgba(139,217,247,.32);
+}
+.bubble-cell{
+  position:relative;aspect-ratio:1/1;border-radius:50%;
+  background:radial-gradient(circle at 32% 28%,#fff 0%,#d7f2ff 36%,#a5e1fa 100%);
+  border:1.5px solid rgba(255,255,255,.95);
+  box-shadow:0 5px 10px rgba(79,154,186,.22),inset 0 -3px 5px rgba(79,154,186,.18),inset 0 2px 4px #fff;
+  transition:transform .14s cubic-bezier(.2,.9,.3,1),box-shadow .16s ease,background .16s ease;
+}
+.bubble-cell::after{
+  content:"";position:absolute;top:18%;left:22%;width:28%;height:18%;
+  border-radius:50%;background:rgba(255,255,255,.85);transform:rotate(-24deg);
+}
+.bubble-cell:active{transform:scale(.86);}
+.bubble-cell.is-popped{
+  transform:scale(.9);
+  background:radial-gradient(circle at 50% 55%,rgba(190,224,240,.55),rgba(235,247,252,.8));
+  box-shadow:inset 0 3px 6px rgba(96,144,168,.24),inset 0 -1px 2px rgba(255,255,255,.8);
+}
+.bubble-cell.is-popped::after{opacity:.18;}
+
+/* 2. 赛博木鱼 */
+.muyu-mode-pills{display:flex;gap:7px;justify-content:center;margin-bottom:10px;}
+.muyu-mode-pills button{
+  padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;
+  background:rgba(255,255,255,.85);border:1px solid var(--sp-line);color:var(--sp-ink-2);
+}
+.muyu-mode-pills button.is-on{
+  background:var(--sp-accent-grad);color:#fff;border-color:transparent;
+  box-shadow:0 4px 10px rgba(223,108,143,.22);
+}
+.muyu-stage{
+  position:relative;height:210px;display:grid;place-items:center;overflow:hidden;
+  border-radius:18px;background:radial-gradient(circle at 50% 56%,#fff8ee,#eef9ff);
+  border:1px solid var(--sp-line);
+}
+.muyu-btn{
+  display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 20px;
+  border-radius:24px;color:#9b5b32;font-size:12.5px;font-weight:700;
+  transition:transform .12s ease;
+}
+.muyu-btn svg{width:112px;height:90px;filter:drop-shadow(0 10px 14px rgba(181,103,54,.24));}
+.muyu-btn.is-hit{animation:muyuKnock .2s cubic-bezier(.2,.9,.3,1);}
+@keyframes muyuKnock{
+  0%{transform:scale(1);}
+  45%{transform:scale(.9,.86) translateY(4px);}
+  100%{transform:scale(1);}
+}
+.muyu-float{
+  position:absolute;top:44%;transform:translateX(-50%);pointer-events:none;
+  font-size:14px;font-weight:700;color:var(--sp-accent-deep);white-space:nowrap;
+  text-shadow:0 2px 8px rgba(255,255,255,.95);
+  animation:muyuRise .92s ease-out forwards;
+}
+@keyframes muyuRise{
+  0%{opacity:0;transform:translate(-50%,8px) scale(.85);}
+  20%{opacity:1;transform:translate(-50%,-10px) scale(1.06);}
+  100%{opacity:0;transform:translate(-50%,-62px) scale(.96);}
+}
+
+/* 3. 晴空戳泡泡 */
+.pond-hud{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:8px 12px;border-radius:12px;margin-bottom:10px;
+  background:rgba(235,248,255,.85);font-size:12.5px;color:var(--sp-ink-2);
+}
+.pond-hud b{color:var(--sp-accent-deep);font-size:14px;margin-left:3px;}
+.pond-stage{
+  position:relative;height:270px;border-radius:18px;overflow:hidden;
+  background:linear-gradient(180deg,#cfefff 0%,#eef9ff 62%,#fff1f6 100%);
+  border:1px solid rgba(139,217,247,.38);user-select:none;
+}
+.pond-overlay{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  background:rgba(255,255,255,.55);backdrop-filter:blur(4px);text-align:center;padding:16px;
+}
+.pond-overlay p{margin:0;font-size:14px;font-weight:600;color:var(--sp-ink);}
+.pond-overlay button{padding:10px 22px;border-radius:999px;font-size:13.5px;font-weight:700;}
+.pond-item{
+  position:absolute;bottom:-60px;border-radius:50%;display:grid;place-items:center;
+  font-size:24px;background:rgba(255,255,255,.78);
+  border:1.5px solid rgba(255,255,255,.96);
+  box-shadow:0 6px 14px rgba(84,132,162,.16);
+  animation:pondRise linear forwards;
+}
+.pond-item.is-star{background:rgba(255,248,225,.9);}
+.pond-item.is-heart{background:rgba(255,235,243,.92);}
+.pond-item:active{transform:scale(1.22);}
+@keyframes pondRise{
+  from{transform:translateY(0) scale(.92);opacity:.95;}
+  to{transform:translateY(-350px) scale(1.04);opacity:.2;}
+}
+
+/* 4. 4-4-6 呼吸引导 */
+.breath-stage{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  min-height:236px;padding:20px 12px;border-radius:18px;
+  background:radial-gradient(circle at 50% 45%,#f4fbff,#fff3f8);
+  border:1px solid var(--sp-line);
+}
+.breath-orb{
+  width:136px;height:136px;border-radius:50%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  background:radial-gradient(circle at 35% 30%,#fff 0%,#bce9ff 48%,#f9bfd2 100%);
+  box-shadow:0 0 0 12px rgba(139,217,247,.16),0 14px 28px rgba(120,168,196,.22);
+  color:var(--sp-ink);text-align:center;
+  transition:transform 4s ease-in-out,box-shadow 4s ease-in-out;
+}
+.breath-orb strong{font-size:15px;}
+.breath-orb small{font-size:11.5px;color:var(--sp-ink-2);}
+.breath-orb.is-inhale{
+  transform:scale(1.26);
+  box-shadow:0 0 0 22px rgba(139,217,247,.22),0 18px 34px rgba(223,108,143,.22);
+  transition-duration:4s;
+}
+.breath-orb.is-hold{
+  transform:scale(1.26);
+  box-shadow:0 0 0 26px rgba(243,150,177,.20),0 18px 34px rgba(223,108,143,.26);
+  transition-duration:1s;
+}
+.breath-orb.is-exhale{
+  transform:scale(.88);
+  box-shadow:0 0 0 8px rgba(139,217,247,.14),0 8px 18px rgba(120,168,196,.16);
+  transition-duration:6s;
+}
+.breath-tip{margin:0;font-size:12.5px;color:var(--sp-ink-2);text-align:center;}
 

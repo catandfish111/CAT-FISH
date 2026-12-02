@@ -592,7 +592,7 @@
     if (e.key !== 'Escape') return;
     if (spaceDrawer && !spaceDrawer.hidden) { closeDrawer(); return; }
     if (bubuContext && !bubuContext.hidden) { bubuContext.hidden = true; return; }
-    var subIds = ['wishesPage', 'settingsPage', 'capsulesPage'];
+    var subIds = ['wishesPage', 'settingsPage', 'capsulesPage', 'gamesPage'];
     for (var i = 0; i < subIds.length; i++) {
       var el = document.getElementById(subIds[i]);
       if (el && !el.hidden && window.SpaceRouter) { window.SpaceRouter.back(); return; }
@@ -633,6 +633,7 @@
         window.SpaceRouter.go('capsules');
         return;
       }
+      if (label === 'games' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('games'); return; }
       var target = { notes: 'notes', utilities: 'timer', calendar: 'reminders', mood: 'mood', decide: 'decide' }[label];
       if (target) openDrawer(target); else showSpaceToast('这个空间会慢慢长出更多故事');
     });
@@ -652,6 +653,7 @@
     var wishesPage = document.getElementById('wishesPage');
     var settingsPage = document.getElementById('settingsPage');
     var capsulesPage = document.getElementById('capsulesPage');
+    var gamesPage = document.getElementById('gamesPage');
     var wishesBody = document.getElementById('wishesPageBody');
     var settingsBody = document.getElementById('settingsPageBody');
     function showSubpage(page) {
@@ -659,14 +661,18 @@
       if (wishesPage) wishesPage.hidden = (page !== 'wishes');
       if (settingsPage) settingsPage.hidden = (page !== 'settings');
       if (capsulesPage) capsulesPage.hidden = (page !== 'capsules');
+      if (gamesPage) gamesPage.hidden = (page !== 'games');
+      if (page !== 'games' && window.GamesPage && window.GamesPage.leave) window.GamesPage.leave();
       if (page === 'wishes' && typeof SpaceApp !== 'undefined' && wishesBody) SpaceApp.renderPanel('wishes', wishesBody);
       if (page === 'settings' && typeof SpaceApp !== 'undefined' && settingsBody) SpaceApp.renderPanel('settings', settingsBody);
       if (page === 'capsules' && window.CapsulesPage) window.CapsulesPage.render();
+      if (page === 'games' && window.GamesPage) window.GamesPage.render();
     }
     window.SpaceRouter.register('', function () { showSubpage(''); });
     window.SpaceRouter.register('wishes', function () { showSubpage('wishes'); });
     window.SpaceRouter.register('settings', function () { showSubpage('settings'); });
     window.SpaceRouter.register('capsules', function () { showSubpage('capsules'); });
+    window.SpaceRouter.register('games', function () { showSubpage('games'); });
     window.SpaceRouter.register('memories', function () {
       showSubpage('');
       if (window.Memories) window.Memories.open();
