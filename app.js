@@ -494,25 +494,68 @@
     }
     updateBubuCountdown();
   }
+  /* 离散 display 过渡能力检测（遵循 Modern Web Guidance，兼容 Firefox 退出回退） */
+  var supportsDisplayTransition;
+  function canTransitionDisplay() {
+    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+    if (!window.CSS || !CSS.supports || !CSS.supports('transition-behavior', 'allow-discrete') || !document.body) {
+      return false;
+    }
+    var probe = document.createElement('div');
+    probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+    document.body.appendChild(probe);
+    getComputedStyle(probe).display;
+    probe.style.display = 'none';
+    supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+    probe.remove();
+    return supportsDisplayTransition;
+  }
+  function showDiscrete(el) {
+    if (!el) return;
+    el.removeAttribute('data-closing');
+    el.hidden = false;
+  }
+  function hideDiscrete(el) {
+    if (!el || el.hidden) return;
+    if (canTransitionDisplay()) {
+      el.removeAttribute('data-closing');
+      el.hidden = true;
+      return;
+    }
+    el.setAttribute('data-closing', '');
+    var anims = el.getAnimations ? el.getAnimations() : [];
+    if (!anims.length) {
+      el.removeAttribute('data-closing');
+      el.hidden = true;
+      return;
+    }
+    Promise.race([
+      Promise.allSettled(anims.map(function (a) { return a.finished; })),
+      new Promise(function (r) { setTimeout(r, 500); })
+    ]).then(function () {
+      if (el.hasAttribute('data-closing')) {
+        el.removeAttribute('data-closing');
+        el.hidden = true;
+      }
+    });
+  }
+
   function openDrawer(panel) {
     if (panel === 'memories' && window.Memories) { closeDrawer(); window.Memories.open(); return; }
     if (panel === 'wishes' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('wishes'); return; }
     if (panel === 'settings' && window.SpaceRouter) { closeDrawer(); window.SpaceRouter.go('settings'); return; }
     if (!spaceDrawer) return;
-    if (bubuContext) bubuContext.hidden = true;
+    if (bubuContext) hideDiscrete(bubuContext);
     var backdrop = document.getElementById('drawerBackdrop');
-    if (backdrop) backdrop.hidden = false;
-    spaceDrawer.hidden = false;
-    spaceDrawer.classList.remove('is-opening');
-    void spaceDrawer.offsetWidth;
-    spaceDrawer.classList.add('is-opening');
+    showDiscrete(backdrop);
+    showDiscrete(spaceDrawer);
     renderDrawer(panel || 'notes');
   }
   function closeDrawer() {
     var backdrop = document.getElementById('drawerBackdrop');
-    if (backdrop) backdrop.hidden = true;
-    if (spaceDrawer) spaceDrawer.hidden = true;
-    if (bubuContext) bubuContext.hidden = true;
+    hideDiscrete(backdrop);
+    hideDiscrete(spaceDrawer);
+    hideDiscrete(bubuContext);
   }
   function randomBubuAction() {
     /* 随机换动作时不要抽到待机图，否则「点一下」会看着像没反应 */
@@ -648,7 +691,23 @@
     if (typeof SpaceApp !== 'undefined' && SpaceApp.triggerMiss) SpaceApp.triggerMiss();
   });
 
-  /* 独立整页路由：首页 / 愿望清单 / 空间设置 / 时光胶囊 */
+  /* 卡片交互光泽高光追踪（仅非减少动效模式启用，GPU 合成） */
+  (function bindCardSheen() {
+    var grid = document.querySelector('.space-tool-grid');
+    if (!grid || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    grid.addEventListener('pointermove', function (e) {
+      var card = e.target && e.target.closest ? e.target.closest('.space-tool') : null;
+      if (!card) return;
+      var rect = card.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      var px = (((e.clientX - rect.left) / rect.width) * 100).toFixed(1) + '%';
+      var py = (((e.clientY - rect.top) / rect.height) * 100).toFixed(1) + '%';
+      card.style.setProperty('--mx', px);
+      card.style.setProperty('--my', py);
+    }, { passive: true });
+  })();
+
+  /* 独立整页路由 + 方向感 View Transitions（首页 ↔ 子页平滑推拉切换） */
   if (window.SpaceRouter) {
     var wishesPage = document.getElementById('wishesPage');
     var settingsPage = document.getElementById('settingsPage');
@@ -656,17 +715,42 @@
     var gamesPage = document.getElementById('gamesPage');
     var wishesBody = document.getElementById('wishesPageBody');
     var settingsBody = document.getElementById('settingsPageBody');
+    var lastSubpage = null;
+
+    function runViewTransition(updateDOM, direction) {
+      if (typeof document.startViewTransition !== 'function' ||
+          (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        updateDOM();
+        return;
+      }
+      try {
+        document.startViewTransition({ update: updateDOM, types: [direction] });
+      } catch (e) {
+        try { document.startViewTransition(updateDOM); } catch (e2) { updateDOM(); }
+      }
+    }
+
     function showSubpage(page) {
-      closeDrawer();
-      if (wishesPage) wishesPage.hidden = (page !== 'wishes');
-      if (settingsPage) settingsPage.hidden = (page !== 'settings');
-      if (capsulesPage) capsulesPage.hidden = (page !== 'capsules');
-      if (gamesPage) gamesPage.hidden = (page !== 'games');
-      if (page !== 'games' && window.GamesPage && window.GamesPage.leave) window.GamesPage.leave();
-      if (page === 'wishes' && typeof SpaceApp !== 'undefined' && wishesBody) SpaceApp.renderPanel('wishes', wishesBody);
-      if (page === 'settings' && typeof SpaceApp !== 'undefined' && settingsBody) SpaceApp.renderPanel('settings', settingsBody);
-      if (page === 'capsules' && window.CapsulesPage) window.CapsulesPage.render();
-      if (page === 'games' && window.GamesPage) window.GamesPage.render();
+      var prev = lastSubpage;
+      lastSubpage = page;
+      var applyDom = function () {
+        closeDrawer();
+        if (wishesPage) wishesPage.hidden = (page !== 'wishes');
+        if (settingsPage) settingsPage.hidden = (page !== 'settings');
+        if (capsulesPage) capsulesPage.hidden = (page !== 'capsules');
+        if (gamesPage) gamesPage.hidden = (page !== 'games');
+        if (page !== 'games' && window.GamesPage && window.GamesPage.leave) window.GamesPage.leave();
+        if (page === 'wishes' && typeof SpaceApp !== 'undefined' && wishesBody) SpaceApp.renderPanel('wishes', wishesBody);
+        if (page === 'settings' && typeof SpaceApp !== 'undefined' && settingsBody) SpaceApp.renderPanel('settings', settingsBody);
+        if (page === 'capsules' && window.CapsulesPage) window.CapsulesPage.render();
+        if (page === 'games' && window.GamesPage) window.GamesPage.render();
+      };
+      if (prev === null || prev === page) {
+        applyDom();
+        return;
+      }
+      var dir = (page === '') ? 'backward' : 'forward';
+      runViewTransition(applyDom, dir);
     }
     window.SpaceRouter.register('', function () { showSubpage(''); });
     window.SpaceRouter.register('wishes', function () { showSubpage('wishes'); });
