@@ -101,12 +101,50 @@
   function toast(message) {
     var el = $('spaceToast');
     if (!el) return;
+    el.classList.remove('has-action');
     el.textContent = message;
     el.classList.remove('is-visible');
     void el.offsetWidth;
     el.classList.add('is-visible');
     clearTimeout(toast._t);
     toast._t = setTimeout(function () { el.classList.remove('is-visible'); }, 2600);
+  }
+  /* 带按钮的提示（用于「撤销」），默认停留 5 秒 */
+  function toastAction(message, label, onAction, ms) {
+    var el = $('spaceToast');
+    if (!el) return;
+    el.textContent = '';
+    var span = document.createElement('span');
+    span.textContent = message;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = label;
+    el.appendChild(span);
+    el.appendChild(btn);
+    el.classList.add('has-action');
+    el.classList.remove('is-visible');
+    void el.offsetWidth;
+    el.classList.add('is-visible');
+    clearTimeout(toast._t);
+    var done = false;
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (done) return;
+      done = true;
+      clearTimeout(toast._t);
+      el.classList.remove('is-visible', 'has-action');
+      onAction();
+    });
+    toast._t = setTimeout(function () {
+      done = true;
+      el.classList.remove('is-visible');
+      setTimeout(function () { if (!el.classList.contains('is-visible')) el.classList.remove('has-action'); }, 300);
+    }, ms || 5000);
+  }
+  /* 轻微震动反馈（安卓手机 / App 内有效，其它环境静默忽略） */
+  function haptic(ms) {
+    try { if (global.navigator && global.navigator.vibrate) global.navigator.vibrate(ms || 12); } catch (e) { /* 忽略 */ }
   }
 
   /* ---------------- 乐观更新 ----------------
@@ -131,6 +169,37 @@
     if (typeof S.apply === 'function') return watchSync(S.apply(key, updater));
     return S.mutate(key, updater);
   }
+  /* 删除 + 5 秒内可撤销（恢复到原来的位置） */
+  function undoableDelete(key, id, panel, label) {
+    var removed = null;
+    var index = -1;
+    optimistic(key, function (doc) {
+      var items = Array.isArray(doc.items) ? doc.items : [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i] && items[i].id === id) { index = i; removed = items[i]; break; }
+      }
+      return { items: items.filter(function (it) { return it.id !== id; }) };
+    }).then(function () {
+      renderPanel(panel, currentBody);
+      if (key === 'notes') renderHomeNote();
+      renderStats();
+      if (!removed) return;
+      haptic(10);
+      toastAction('已删除' + label, '撤销', function () {
+        var back = removed;
+        optimistic(key, function (doc) {
+          var items = Array.isArray(doc.items) ? doc.items.slice() : [];
+          var exists = items.some(function (it) { return it && it.id === back.id; });
+          if (!exists) items.splice(Math.max(0, Math.min(index, items.length)), 0, back);
+          return { items: items };
+        }).then(function () {
+          haptic(10);
+          refreshUI();
+          toast('已恢复');
+        });
+      });
+    });
+  }
 
   /* ---------------- 身份（谁写的） ---------------- */
   var IDENTITIES = { cat: '小猫', fish: '小鱼', us: '我们' };
@@ -149,14 +218,24 @@
   function stamp() {
     return { id: uid(), by: identity(), at: Date.now() };
   }
+  /* 友好的时间：刚刚 / 5 分钟前 / 今天 14:20 / 昨天 21:03 / 明天 09:00 / 3月8日 10:00 */
   function when(ts) {
     if (!ts) return '';
     var d = new Date(ts);
     if (isNaN(d.getTime())) return '';
     var now = new Date();
-    var sameYear = d.getFullYear() === now.getFullYear();
     var pad = function (n) { return n < 10 ? '0' + n : String(n); };
-    return (sameYear ? '' : d.getFullYear() + '年') + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var diff = now.getTime() - d.getTime();
+    if (diff >= 0 && diff < 60000) return '刚刚';
+    if (diff >= 60000 && diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前';
+    var day0 = function (x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+    var dayDiff = Math.round((day0(d) - day0(now)) / 86400000);
+    if (dayDiff === 0) return '今天 ' + hm;
+    if (dayDiff === -1) return '昨天 ' + hm;
+    if (dayDiff === 1) return '明天 ' + hm;
+    var sameYear = d.getFullYear() === now.getFullYear();
+    return (sameYear ? '' : d.getFullYear() + '年') + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
   }
 
   /* ---------------- 从 Space 拉进内存 ---------------- */
@@ -919,6 +998,7 @@
         next.moods = map;
         return next;
       }).then(function () {
+        haptic(12);
         renderHomeMood();
         renderPanel('mood', currentBody);
         toast('心情已更新：' + (parts[0] || '') + ' ' + (parts[1] || ''));
@@ -927,12 +1007,43 @@
     }
     if (hit('[data-decide-spin]')) {
       var pool = state.mood.decide && state.mood.decide.length ? state.mood.decide : DEFAULT_DECIDE;
+      if (!pool.length) return true;
       var chosen = pool[Math.floor(Math.random() * pool.length)];
       if (pool.length > 1 && chosen === decidePicked) {
         chosen = pool[(pool.indexOf(chosen) + 1) % pool.length];
       }
-      decidePicked = chosen;
-      renderPanel('decide', currentBody);
+      if (handleClick._spinTimer) { clearTimeout(handleClick._spinTimer); handleClick._spinTimer = 0; }
+      haptic(8);
+      var resEl = $('decideResult');
+      if (resEl && pool.length > 1) {
+        var steps = 9;
+        var stepIdx = 0;
+        var delays = [45, 50, 55, 65, 75, 90, 105, 125, 145];
+        resEl.classList.remove('is-pop');
+        resEl.classList.add('is-rolling');
+        (function tick() {
+          var liveEl = $('decideResult');
+          if (!liveEl) { decidePicked = chosen; return; }
+          if (stepIdx < steps) {
+            liveEl.textContent = pool[Math.floor(Math.random() * pool.length)];
+            handleClick._spinTimer = setTimeout(tick, delays[stepIdx++]);
+          } else {
+            handleClick._spinTimer = 0;
+            decidePicked = chosen;
+            haptic(18);
+            renderPanel('decide', currentBody);
+            var finalEl = $('decideResult');
+            if (finalEl) {
+              finalEl.classList.add('is-pop');
+              setTimeout(function () { if (finalEl) finalEl.classList.remove('is-pop'); }, 520);
+            }
+          }
+        })();
+      } else {
+        decidePicked = chosen;
+        haptic(16);
+        renderPanel('decide', currentBody);
+      }
       return true;
     }
     if (hit('[data-decide-wish]') && decidePicked) {
@@ -1048,25 +1159,27 @@
     var wishToggle = hit('[data-wish-toggle]');
     if (wishToggle) {
       var wid = wishToggle.getAttribute('data-wish-toggle');
+      var becameDone = false;
       optimistic('wishes', function (doc) {
         var items = Array.isArray(doc.items) ? doc.items : [];
         items.forEach(function (it) {
           if (it.id !== wid) return;
           it.done = !it.done;
+          becameDone = !!it.done;
           it.doneAt = it.done ? Date.now() : 0;
           it.doneBy = it.done ? identity() : '';
         });
         return { items: items };
-      }).then(function () { renderPanel('wishes', currentBody); });
+      }).then(function () {
+        haptic(becameDone ? 16 : 8);
+        renderPanel('wishes', currentBody);
+        if (becameDone) toast('又一起实现了一个小愿望 ✨');
+      });
       return true;
     }
     var wishDel = hit('[data-wish-del]');
     if (wishDel) {
-      var wid2 = wishDel.getAttribute('data-wish-del');
-      optimistic('wishes', function (doc) {
-        var items = Array.isArray(doc.items) ? doc.items : [];
-        return { items: items.filter(function (it) { return it.id !== wid2; }) };
-      }).then(function () { renderPanel('wishes', currentBody); });
+      undoableDelete('wishes', wishDel.getAttribute('data-wish-del'), 'wishes', '这条愿望');
       return true;
     }
 
@@ -1124,11 +1237,7 @@
     }
     var noteDel = hit('[data-note-del]');
     if (noteDel) {
-      var nid2 = noteDel.getAttribute('data-note-del');
-      optimistic('notes', function (doc) {
-        var items = Array.isArray(doc.items) ? doc.items : [];
-        return { items: items.filter(function (it) { return it.id !== nid2; }) };
-      }).then(function () { renderPanel('notes', currentBody); });
+      undoableDelete('notes', noteDel.getAttribute('data-note-del'), 'notes', '这张便签');
       return true;
     }
 
@@ -1175,11 +1284,7 @@
     }
     var remDel = hit('[data-reminder-del]');
     if (remDel) {
-      var rid = remDel.getAttribute('data-reminder-del');
-      optimistic('reminders', function (doc) {
-        var items = Array.isArray(doc.items) ? doc.items : [];
-        return { items: items.filter(function (it) { return it.id !== rid; }) };
-      }).then(function () { renderPanel('reminders', currentBody); });
+      undoableDelete('reminders', remDel.getAttribute('data-reminder-del'), 'reminders', '这条提醒');
       return true;
     }
 
@@ -1549,13 +1654,33 @@
     if (noteClose) noteClose.addEventListener('click', function (e) { e.preventDefault(); hideHomeNote(); });
   }
 
+  function handleKeydown(e, root) {
+    if (!e || e.key !== 'Enter' || e.isComposing) return false;
+    var t = e.target;
+    if (!t || !t.id) return false;
+    var map = {
+      wishInput: '[data-wish-add]',
+      decideInput: '[data-decide-add]',
+      reminderText: '[data-reminder-add]'
+    };
+    var sel = map[t.id];
+    if (!sel) return false;
+    var btn = (root || document).querySelector(sel);
+    if (!btn) return false;
+    e.preventDefault();
+    btn.click();
+    return true;
+  }
+
   global.SpaceApp = {
     init: init,
     renderPanel: renderPanel,
     handleClick: handleClick,
     handleChange: handleChange,
+    handleKeydown: handleKeydown,
     refreshUI: refreshUI,
     nextQuote: nextQuote,
+    haptic: haptic,
     verifyPassword: verifyPassword,
     unlockHint: function () { return unlockHint; },
     ticketMatches: ticketMatches,

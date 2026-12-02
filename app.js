@@ -246,13 +246,16 @@
   }
 
 
+  var spaceToastTimer = 0;
   function showSpaceToast(message) {
     if (!spaceToast) return;
+    spaceToast.classList.remove('has-action');
     spaceToast.textContent = message;
     spaceToast.classList.remove('is-visible');
     void spaceToast.offsetWidth;
     spaceToast.classList.add('is-visible');
-    setTimeout(function () { spaceToast.classList.remove('is-visible'); }, 2400);
+    if (spaceToastTimer) clearTimeout(spaceToastTimer);
+    spaceToastTimer = setTimeout(function () { spaceToast.classList.remove('is-visible'); }, 2400);
   }
 
   if (openLetter) openLetter.addEventListener('click', enterLetter);
@@ -552,6 +555,49 @@
     e.preventDefault();
     openDrawer(panelButton.getAttribute('data-drawer'));
   }, true);
+  if (spaceDrawer) spaceDrawer.addEventListener('keydown', function (e) {
+    if (typeof SpaceApp !== 'undefined' && SpaceApp.handleKeydown) SpaceApp.handleKeydown(e, spaceDrawer);
+  });
+  /* 抽屉顶部下拉手势关闭（手机端更顺手） */
+  (function bindDrawerSwipe() {
+    if (!spaceDrawer) return;
+    var head = spaceDrawer.querySelector('.drawer-head');
+    if (!head) return;
+    var sy = 0, dy = 0, dragging = false;
+    head.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      sy = e.touches[0].clientY;
+      dy = 0;
+      dragging = true;
+      spaceDrawer.style.transition = 'none';
+    }, { passive: true });
+    head.addEventListener('touchmove', function (e) {
+      if (!dragging || !e.touches || !e.touches.length) return;
+      dy = Math.max(0, e.touches[0].clientY - sy);
+      if (dy > 4) spaceDrawer.style.transform = 'translateY(' + dy + 'px)';
+    }, { passive: true });
+    function finishSwipe() {
+      if (!dragging) return;
+      dragging = false;
+      spaceDrawer.style.transition = '';
+      spaceDrawer.style.transform = '';
+      if (dy > 52) closeDrawer();
+      dy = 0;
+    }
+    head.addEventListener('touchend', finishSwipe, { passive: true });
+    head.addEventListener('touchcancel', finishSwipe, { passive: true });
+  })();
+  /* Esc 键关闭抽屉或返回上一层 */
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (spaceDrawer && !spaceDrawer.hidden) { closeDrawer(); return; }
+    if (bubuContext && !bubuContext.hidden) { bubuContext.hidden = true; return; }
+    var subIds = ['wishesPage', 'settingsPage', 'capsulesPage'];
+    for (var i = 0; i < subIds.length; i++) {
+      var el = document.getElementById(subIds[i]);
+      if (el && !el.hidden && window.SpaceRouter) { window.SpaceRouter.back(); return; }
+    }
+  });
   var drawerBackdrop = document.getElementById('drawerBackdrop');
   if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeDrawer);
   if (drawerClose) drawerClose.addEventListener('click', closeDrawer);
@@ -595,6 +641,7 @@
   var missBtn = document.getElementById('missBtn');
   if (missBtn) missBtn.addEventListener('click', function () {
     if (sound && sound.pop) sound.pop();
+    if (typeof SpaceApp !== 'undefined' && SpaceApp.haptic) SpaceApp.haptic(14);
     var rect = missBtn.getBoundingClientRect();
     if (fx && fx.burstAt) fx.burstAt(rect.left + rect.width * 0.5, rect.top + rect.height * 0.4, 'heart', 14);
     if (typeof SpaceApp !== 'undefined' && SpaceApp.triggerMiss) SpaceApp.triggerMiss();
@@ -631,6 +678,9 @@
     });
     if (wishesPage) wishesPage.addEventListener('click', function (e) {
       if (typeof SpaceApp !== 'undefined') SpaceApp.handleClick(e, wishesPage);
+    });
+    if (wishesPage) wishesPage.addEventListener('keydown', function (e) {
+      if (typeof SpaceApp !== 'undefined' && SpaceApp.handleKeydown) SpaceApp.handleKeydown(e, wishesPage);
     });
     if (settingsPage) settingsPage.addEventListener('click', function (e) {
       var drBtn = e.target && e.target.closest ? e.target.closest('[data-open-drawer]') : null;

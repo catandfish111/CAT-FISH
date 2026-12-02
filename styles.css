@@ -1538,3 +1538,62 @@ textarea.bubu-field{min-height:110px;padding:10px 12px;resize:vertical;line-heig
   background:#e65884;box-shadow:0 0 0 2px rgba(255,255,255,.95);
 }
 
+/* ===== 前端舒适度、可读性与交互微调 ===== */
+.space-toast{
+  z-index:60;display:inline-flex;align-items:center;gap:10px;
+  font-size:12.5px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+}
+.space-toast.has-action.is-visible{pointer-events:auto;padding:8px 10px 8px 16px;}
+.toast-action{
+  padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;
+  background:var(--sp-accent-grad);color:#fff;
+  box-shadow:0 3px 10px rgba(223,108,143,.32);
+  transition:transform .14s ease,filter .14s ease;
+}
+.toast-action:active{transform:scale(.94);}
+
+/* 抽屉顶部拖拽条与顺滑滚动 */
+.space-drawer{transition:transform .24s cubic-bezier(.2,.9,.3,1);}
+.drawer-head{position:relative;padding-top:22px;}
+.drawer-head::before{
+  content:"";position:absolute;top:8px;left:50%;transform:translateX(-50%);
+  width:38px;height:4px;border-radius:999px;background:rgba(154,116,130,.24);
+}
+.drawer-close{width:36px;height:36px;}
+.drawer-body,.subpage-scroll{
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;scroll-behavior:smooth;
+}
+
+/* 心动抽签滚动与落定弹性动效 */
+.decide-stage strong{transition:transform .18s cubic-bezier(.2,.9,.3,1),color .18s ease;}
+.decide-stage strong.is-rolling{opacity:.78;transform:scale(.96);}
+.decide-stage strong.is-pop{animation:decidePop .48s cubic-bezier(.22,1.25,.36,1);}
+@keyframes decidePop{
+  0%{transform:scale(.82);opacity:.6;}
+  60%{transform:scale(1.08);opacity:1;color:var(--sp-accent-deep);}
+  100%{transform:scale(1);opacity:1;}
+}
+
+/* 提升偏小说明字号，手机阅读更轻松舒适 */
+.stat-card>span,.stat-card>small{font-size:11px;}
+.tool-copy small{font-size:11.5px;}
+.miss-copy small{font-size:11px;}
+.drawer-intro small{font-size:11.5px;}
+.panel-count,.panel-note{font-size:11.5px;}
+.wish-by,.note-body small,.setting-block > small,.mood-board-row small{font-size:11px;}
+.wish-badge{font-size:10.5px;padding:2px 8px;}
+.panel-del{min-width:30px;min-height:30px;display:grid;place-items:center;}
+
+/* 柔和焦点环与触控反馈 */
+.space-tool:focus-visible,
+.space-nav-item:focus-visible,
+.stat-card.is-clickable:focus-visible,
+.bubu-primary:focus-visible,
+.bubu-field:focus-visible,
+.drawer-close:focus-visible{
+  outline:2.5px solid rgba(230,116,148,.48);
+  outline-offset:2px;
+}
+.bubu-field{transition:border-color .18s ease,box-shadow .18s ease;}
+.bubu-field:focus{border-color:var(--sp-accent);box-shadow:0 0 0 3px rgba(230,116,148,.14);}
+
