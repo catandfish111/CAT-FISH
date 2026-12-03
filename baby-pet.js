@@ -106,6 +106,12 @@
     moving: false,
     moveSpeed: 1.4,
     walkDir: 1,
+    actionSeq: 0,
+    dragTilt: 0,
+    lastLoopAt: 0,
+    pet3d: null,
+    pet3dMod: null,
+    pet3dReady: false,
     lastLine: '',
     nextAutoAt: Date.now() + 26000,
     nextTalkAt: Date.now() + 90000,
@@ -139,6 +145,7 @@
   function syncClasses() {
     if (!root) return;
     root.className = 'baby-pet' +
+      (state.pet3dReady ? ' is-3d' : '') +
       (state.sleeping ? ' is-night' : '') +
       (state.walkDir < 0 ? ' is-flip' : '') +
       (state.actionName && state.actionName !== 'idle' ? ' is-' + state.actionName : '') +
@@ -146,6 +153,7 @@
   }
 
   function startStep(step) {
+    state.actionSeq += 1;
     if (!step) {
       state.actionName = 'idle';
       state.anim = 'idle';
@@ -298,13 +306,20 @@
       }
     }
 
-    /* 推进精灵帧 */
-    var cfg = ANIMS[state.anim] || ANIMS.idle;
-    var stepMs = 1000 / cfg.fps;
-    if (now - state.lastFrameAt >= stepMs) {
-      state.lastFrameAt = now;
-      state.frame = (state.frame + 1) % cfg.frames;
-      applyFrame(cfg.row, state.frame);
+    var dt = state.lastLoopAt ? Math.min(0.05, Math.max(0.001, (now - state.lastLoopAt) / 1000)) : (1 / 60);
+    state.lastLoopAt = now;
+
+    /* 优先用 TRELLIS 3D 实时渲染；未加载完或无 WebGL 时平滑回退 2D 精灵帧 */
+    if (state.pet3d && state.pet3dReady) {
+      state.pet3d.render(dt);
+    } else {
+      var cfg = ANIMS[state.anim] || ANIMS.idle;
+      var stepMs = 1000 / cfg.fps;
+      if (now - state.lastFrameAt >= stepMs) {
+        state.lastFrameAt = now;
+        state.frame = (state.frame + 1) % cfg.frames;
+        applyFrame(cfg.row, state.frame);
+      }
     }
 
     var wallNow = Date.now();
@@ -329,6 +344,7 @@
   /* ---------------- 交互事件 ---------------- */
   function handleTap() {
     toggleMenu(false);
+    if (state.pet3d && state.pet3d.pulse) state.pet3d.pulse();
     if (state.sleeping) {
       setSleeping(false);
       emitBits('spark', 3);
@@ -368,6 +384,12 @@
     } else if (act === 'act') {
       playAction(pick(ACTIONS));
       emitBits('spark', 3);
+    } else if (act === 'inspect') {
+      if (state.pet3dMod && state.pet3dMod.openPet3DShowcase) {
+        state.pet3dMod.openPet3DShowcase();
+      } else {
+        say('3D 展示台加载中，稍等一下呀～', 2200);
+      }
     }
   }
 
@@ -416,6 +438,7 @@
       }
       var tilt = Math.max(-10, Math.min(10, (e.clientX - d.lx) * 0.7));
       d.lx = e.clientX;
+      state.dragTilt = tilt;
       root.style.setProperty('--bp-tilt', tilt.toFixed(1) + 'deg');
       state.pos = { left: d.left + dx, top: d.top + dy };
       applyPos();
@@ -483,6 +506,7 @@
       '  <button type="button" data-bp-act="walk">散步</button>',
       '  <button type="button" data-bp-act="sleep">睡觉</button>',
       '  <button type="button" data-bp-act="act">换动作</button>',
+      '  <button type="button" data-bp-act="inspect">3D赏玩</button>',
       '</div>',
       '<span class="bp-hearts" aria-hidden="true"></span>',
       '<span class="bp-shadow" aria-hidden="true"></span>',
@@ -502,7 +526,30 @@
 
     bindEvents();
     global.addEventListener('resize', applyPos);
+    state.lastLoopAt = performance.now();
     state.rafId = global.requestAnimationFrame(loop);
+
+    /* 异步挂载 Microsoft TRELLIS 3D 模型（支持降级回退，不阻塞首屏） */
+    try {
+      import('./baby-pet-3d.js').then(function (mod) {
+        state.pet3dMod = mod;
+        return mod.mountPet3D(sprite, function () {
+          return {
+            anim: state.anim,
+            actionName: state.actionName,
+            actionSeq: state.actionSeq,
+            sleeping: state.sleeping,
+            walkDir: state.walkDir,
+            dragging: !!(state.drag && state.moved),
+            dragTilt: state.dragTilt || 0
+          };
+        });
+      }).then(function (pet3d) {
+        state.pet3d = pet3d;
+        state.pet3dReady = true;
+        syncClasses();
+      }).catch(function () { /* 无 WebGL 或离线异常时静默保留 2D 形象 */ });
+    } catch (e) { /* 旧浏览器回退 2D */ }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
