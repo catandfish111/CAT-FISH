@@ -529,9 +529,11 @@
     state.lastLoopAt = performance.now();
     state.rafId = global.requestAnimationFrame(loop);
 
-    /* 异步挂载 Microsoft TRELLIS 3D 模型（支持降级回退，不阻塞首屏） */
+    /* 异步挂载 Blender 3D 骨骼与表情桌宠模型（支持降级回退，不阻塞首屏） */
     try {
-      import('./baby-pet-3d.js').then(function (mod) {
+      var verMeta = document.querySelector('meta[name="app-version"]');
+      var verQuery = (verMeta && verMeta.content) ? ('?v=' + encodeURIComponent(verMeta.content.trim())) : '';
+      import('./baby-pet-3d.js' + verQuery).then(function (mod) {
         state.pet3dMod = mod;
         return mod.mountPet3D(sprite, function () {
           return {
