@@ -13,6 +13,7 @@
   var activeGame = 'fruit';
 
   var stats = loadStats();
+  var bubbleCols = 6;
   var bubbleState = newBubbleSheet();
   var bubbleDragging = false;
   var muyuMode = 'worry';
@@ -22,6 +23,7 @@
   var breathPhaseIdx = 0;
   var breathCycles = 0;
   var audioCtx = null;
+  var fruitResizeObs = null;
 
   /* 切水果游戏状态 */
   var fruitMode = 'zen'; /* 'zen' 解压60秒无炸弹 | 'classic' 经典3命含炸弹 */
@@ -265,20 +267,99 @@
     } catch (e) { /* 忽略 */ }
   }
 
+  function bubbleGridSpec() {
+    var vw = global.innerWidth || 390;
+    var vh = global.innerHeight || 740;
+    if (vw >= 900) return { cols: 10, rows: 6 };
+    if (vw >= 640) return { cols: 8, rows: 6 };
+    return vh >= 720 ? { cols: 6, rows: 8 } : { cols: 6, rows: 7 };
+  }
+
   function newBubbleSheet() {
+    var spec = bubbleGridSpec();
+    bubbleCols = spec.cols;
+    var total = spec.cols * spec.rows;
     var arr = [];
-    for (var i = 0; i < 36; i++) arr.push(false);
+    for (var i = 0; i < total; i++) arr.push(false);
     return arr;
+  }
+
+  function fruitScale() {
+    return Math.max(0.95, Math.min(1.48, Math.min(fg.w, fg.h) / 420));
+  }
+
+  function drawFruitBackdrop(ctx) {
+    var bgGrad = ctx.createLinearGradient(0, 0, 0, fg.h);
+    bgGrad.addColorStop(0, '#443347');
+    bgGrad.addColorStop(0.55, '#59425c');
+    bgGrad.addColorStop(1, '#3c2a3f');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, fg.w, fg.h);
+    ctx.strokeStyle = 'rgba(255,255,255,.04)';
+    ctx.lineWidth = 1;
+    for (var yLine = 32; yLine < fg.h; yLine += 46) {
+      ctx.beginPath();
+      ctx.moveTo(0, yLine);
+      ctx.lineTo(fg.w, yLine);
+      ctx.stroke();
+    }
+  }
+
+  function fullscreenSupported() {
+    return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+  }
+
+  function isPageFullscreen() {
+    var el = document.fullscreenElement || document.webkitFullscreenElement;
+    return !!el && el === $('gamesPage');
+  }
+
+  function syncFullscreenBtn() {
+    var btn = $('gamesFsBtn');
+    if (!btn) return;
+    if (!fullscreenSupported()) {
+      btn.hidden = true;
+      return;
+    }
+    btn.hidden = false;
+    var active = isPageFullscreen();
+    btn.classList.toggle('is-fs', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.setAttribute('aria-label', active ? '退出浏览器全屏' : '进入浏览器全屏');
+    btn.title = active ? '退出浏览器全屏' : '进入浏览器全屏';
+  }
+
+  function toggleBrowserFullscreen() {
+    var page = $('gamesPage');
+    if (!page || !fullscreenSupported()) return;
+    try {
+      if (isPageFullscreen()) {
+        if (document.exitFullscreen) document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else {
+        if (page.requestFullscreen) page.requestFullscreen();
+        else if (page.webkitRequestFullscreen) page.webkitRequestFullscreen();
+      }
+    } catch (e) { /* 忽略浏览器全屏限制 */ }
+  }
+
+  function exitFullscreenIfActive() {
+    if (!isPageFullscreen()) return;
+    try {
+      if (document.exitFullscreen) document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } catch (e) { /* 忽略 */ }
   }
 
   function stopBackgroundTimers() {
     if (muyuAutoTimer) { clearInterval(muyuAutoTimer); muyuAutoTimer = 0; }
     stopFruitGame(true);
     stopBreath(true);
+    if (fruitResizeObs) { fruitResizeObs.disconnect(); fruitResizeObs = null; }
   }
 
   /* ============================================================
-     1. 🍉 切水果（Canvas 刀光 + 按切角劈半 + 果汁飞溅 + 连切 COMBO）
+     1. 🍉 切水果（全屏 Canvas 刀光 + 按切角劈半 + 果汁飞溅 + 连切 COMBO）
      ============================================================ */
   function renderFruitGame() {
     var livesHtml = '';
@@ -290,23 +371,19 @@
       livesHtml = '<b id="fgTime">' + Math.ceil(fg.timeLeft) + 's</b>';
     }
     return '<div class="game-card fruit-card">' +
-      '<div class="game-card-head">' +
-      '  <div><b>切水果</b><small>手指滑动挥刀切半，连切 3 颗触发炫彩 COMBO</small></div>' +
-      '  <span class="game-stat-pill" id="fgBestPill">最高 ' + stats.fruitBest + ' 分</span>' +
-      '</div>' +
-      '<div class="fruit-mode-row">' +
-      '  <button type="button" class="' + (fruitMode === 'zen' ? 'is-on' : '') + '" data-fruit-mode="zen">🍓 解压畅切 (60s无炸弹)</button>' +
-      '  <button type="button" class="' + (fruitMode === 'classic' ? 'is-on' : '') + '" data-fruit-mode="classic">⚔️ 经典挑战 (含炸弹)</button>' +
-      '</div>' +
-      '<div class="fruit-hud">' +
-      '  <span>得分 <b id="fgScore">' + fg.score + '</b></span>' +
-      '  <span id="fgStatus">' + (fruitMode === 'classic' ? livesHtml : ('剩余 ' + livesHtml)) + '</span>' +
-      '</div>' +
       '<div class="fruit-stage" id="fruitStage">' +
+      '  <div class="fruit-top-hud">' +
+      '    <span class="fruit-hud-pill">得分 <b id="fgScore">' + fg.score + '</b><span class="fruit-hud-best" id="fgBestPill">最高 ' + stats.fruitBest + '</span></span>' +
+      '    <span class="fruit-hud-pill" id="fgStatus">' + (fruitMode === 'classic' ? livesHtml : ('剩余 ' + livesHtml)) + '</span>' +
+      '  </div>' +
       '  <canvas id="fruitCanvas"></canvas>' +
       (fg.running ? '' : '<div class="fruit-overlay" id="fruitOverlay">' +
         '<strong>' + (fg.over ? (fg.endReason || '本局结束') : '🍉 准备挥刀切水果') + '</strong>' +
-        '<p>' + (fg.over ? ('本局得分 ' + fg.score + ' 分 · 最高 ' + stats.fruitBest + ' 分') : (fruitMode === 'zen' ? '60 秒畅快切果，无炸弹零压力，切黄金果 +5 分！' : '避开带火花的黑炸弹，漏掉 3 颗水果结束挑战！')) + '</p>' +
+        '<p>' + (fg.over ? ('本局得分 ' + fg.score + ' 分 · 最高 ' + stats.fruitBest + ' 分') : (fruitMode === 'zen' ? '60 秒畅快切果，无炸弹零压力，连切 3 颗触发炫彩 COMBO！' : '避开带火花的黑炸弹，漏掉 3 颗水果结束挑战！')) + '</p>' +
+        '<div class="fruit-mode-row">' +
+        '  <button type="button" class="' + (fruitMode === 'zen' ? 'is-on' : '') + '" data-fruit-mode="zen">🍓 解压畅切 (60s无炸弹)</button>' +
+        '  <button type="button" class="' + (fruitMode === 'classic' ? 'is-on' : '') + '" data-fruit-mode="classic">⚔️ 经典挑战 (含炸弹)</button>' +
+        '</div>' +
         '<button class="bubu-primary" type="button" data-fruit-start>' + (fg.over ? '再来一局' : '开始切水果') + '</button>' +
         '</div>') +
       '</div></div>';
@@ -324,20 +401,27 @@
     var canvas = $('fruitCanvas');
     if (!stage || !canvas) return null;
     var rect = stage.getBoundingClientRect();
-    var w = Math.max(280, Math.round(rect.width || 340));
-    var h = Math.max(320, Math.round(rect.height || 390));
+    var w = Math.max(280, Math.round(rect.width || global.innerWidth || 360));
+    var h = Math.max(300, Math.round(rect.height || (global.innerHeight - 116) || 480));
     var dpr = Math.min(2, global.devicePixelRatio || 1);
     fg.w = w;
     fg.h = h;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     var ctx = canvas.getContext('2d');
-    if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (ctx) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!fg.running) drawFruitBackdrop(ctx);
+    }
     return ctx;
   }
 
   function spawnFruitWave() {
-    var count = fg.score > 45 ? (2 + Math.floor(Math.random() * 3)) : (1 + Math.floor(Math.random() * 3));
+    var wideBonus = fg.w > 760 ? 1 : 0;
+    var baseMin = (fg.score > 45 ? 2 : 1) + wideBonus;
+    var count = baseMin + Math.floor(Math.random() * 3);
+    var rScale = fruitScale();
+    var gravity = fg.h * 1.45;
     for (var i = 0; i < count; i++) {
       var isBomb = (fruitMode === 'classic' && Math.random() < 0.16 && fg.fruits.length > 0);
       var kind;
@@ -348,17 +432,20 @@
       } else {
         kind = FRUIT_KINDS[Math.floor(Math.random() * (FRUIT_KINDS.length - 1))];
       }
-      var x = fg.w * (0.14 + Math.random() * 0.72);
-      var targetX = fg.w * (0.25 + Math.random() * 0.5);
-      var vy = -(540 + Math.random() * 145) * Math.sqrt(fg.h / 390);
-      var vx = (targetX - x) * (0.65 + Math.random() * 0.45);
+      var rad = Math.round(kind.r * rScale);
+      var x = fg.w * (0.12 + Math.random() * 0.76);
+      var targetX = fg.w * (0.22 + Math.random() * 0.56);
+      var peak = fg.h * (0.68 + Math.random() * 0.20);
+      var vy = -Math.sqrt(2 * gravity * peak);
+      var flightTime = (2 * Math.abs(vy)) / gravity;
+      var vx = (targetX - x) / Math.max(0.8, flightTime * (0.65 + Math.random() * 0.35));
       fg.fruits.push({
         kind: kind,
         x: x,
-        y: fg.h + kind.r + 12 + i * 24,
+        y: fg.h + rad + 12 + i * 26,
         vx: vx,
         vy: vy,
-        r: kind.r,
+        r: rad,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 5.2,
         sliced: false
@@ -509,7 +596,7 @@
       saveStats();
     }
     var bestEl = $('fgBestPill');
-    if (bestEl) bestEl.textContent = '最高 ' + stats.fruitBest + ' 分';
+    if (bestEl) bestEl.textContent = '最高 ' + stats.fruitBest;
     setTimeout(function () {
       if (activeGame === 'fruit' && !fg.running) render();
     }, fg.bombFlash > 0 ? 480 : 120);
@@ -662,7 +749,7 @@
 
     var dt = fg.lastAt ? Math.min(0.05, Math.max(0.001, (now - fg.lastAt) / 1000)) : (1 / 60);
     fg.lastAt = now;
-    var gravity = 760 * (fg.h / 390);
+    var gravity = fg.h * 1.45;
 
     if (fg.running) {
       /* 倒计时（解压模式） */
@@ -763,22 +850,7 @@
     }
 
     /* 柔和晴空木纹砧板渐变背景 */
-    var bgGrad = ctx.createLinearGradient(0, 0, 0, fg.h);
-    bgGrad.addColorStop(0, '#443347');
-    bgGrad.addColorStop(0.55, '#59425c');
-    bgGrad.addColorStop(1, '#3c2a3f');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, fg.w, fg.h);
-
-    /* 细腻木板横向微纹 */
-    ctx.strokeStyle = 'rgba(255,255,255,.04)';
-    ctx.lineWidth = 1;
-    for (var yLine = 32; yLine < fg.h; yLine += 46) {
-      ctx.beginPath();
-      ctx.moveTo(0, yLine);
-      ctx.lineTo(fg.w, yLine);
-      ctx.stroke();
-    }
+    drawFruitBackdrop(ctx);
 
     /* 1. 背景果汁泼溅残留 */
     fg.splats.forEach(function (sp) {
@@ -910,10 +982,11 @@
     }
 
     var cutAngle = Math.atan2(y - y1, x - x1);
+    var hitPad = 10 * fruitScale();
     for (var i = 0; i < fg.fruits.length; i++) {
       var f = fg.fruits[i];
       if (f.sliced) continue;
-      if (distSegToPoint(x1, y1, x, y, f.x, f.y) <= f.r + 8) {
+      if (distSegToPoint(x1, y1, x, y, f.x, f.y) <= f.r + hitPad) {
         sliceFruit(f, cutAngle);
       }
     }
@@ -947,6 +1020,16 @@
 
   /* ---------------- 2. 捏泡泡纸 ---------------- */
   function renderBubbleGame() {
+    var spec = bubbleGridSpec();
+    var targetTotal = spec.cols * spec.rows;
+    if (bubbleState.length !== targetTotal) {
+      bubbleCols = spec.cols;
+      var nextArr = [];
+      for (var k = 0; k < targetTotal; k++) nextArr.push(!!bubbleState[k]);
+      bubbleState = nextArr;
+    } else {
+      bubbleCols = spec.cols;
+    }
     var popped = bubbleState.filter(Boolean).length;
     var allDone = popped === bubbleState.length;
     var html = '<div class="game-card">' +
@@ -954,11 +1037,11 @@
       '  <div><b>无限泡泡纸</b><small>轻点或手指划过，咔嚓咔嚓全捏完</small></div>' +
       '  <span class="game-stat-pill" id="bubbleStatPill">累计 ' + stats.bubbles + ' 颗</span>' +
       '</div>' +
-      '<div class="bubble-grid" id="bubbleGrid">';
+      '<div class="bubble-stage-wrap"><div class="bubble-grid" id="bubbleGrid" style="--bubble-cols:' + bubbleCols + '">';
     for (var i = 0; i < bubbleState.length; i++) {
       html += '<button type="button" class="bubble-cell' + (bubbleState[i] ? ' is-popped' : '') + '" data-bubble-idx="' + i + '" aria-label="泡泡 ' + (i + 1) + '"></button>';
     }
-    html += '</div>' +
+    html += '</div></div>' +
       '<div class="game-foot">' +
       '  <span id="bubbleProgress">' + (allDone ? '这一张全部捏完啦 ✨' : ('已捏 ' + popped + ' / ' + bubbleState.length)) + '</span>' +
       '  <button class="bubu-primary" type="button" data-bubble-reset>换一张新泡泡纸</button>' +
@@ -1103,27 +1186,28 @@
   function render() {
     var body = $('gamesPageBody');
     if (!body) return;
-    var tabs = '<div class="game-tabs">' +
+    if (fruitResizeObs) { fruitResizeObs.disconnect(); fruitResizeObs = null; }
+    var tabs = '<div class="games-tabs-bar"><div class="game-tabs">' +
       [['fruit', '🍉 切水果'], ['muyu', '🪵 小木鱼'], ['bubble', '🫧 泡泡纸'], ['breath', '🌬️ 慢呼吸']].map(function (p) {
         return '<button type="button" class="' + (activeGame === p[0] ? 'is-on' : '') + '" data-game-tab="' + p[0] + '">' + p[1] + '</button>';
       }).join('') +
-      '</div>';
+      '</div></div>';
     var content = '';
     if (activeGame === 'muyu') content = renderMuyuGame();
     else if (activeGame === 'bubble') content = renderBubbleGame();
     else if (activeGame === 'breath') content = renderBreathGame();
     else content = renderFruitGame();
     body.innerHTML = tabs + content;
+    syncFullscreenBtn();
 
     if (activeGame === 'fruit') {
-      var ctx = resizeFruitCanvas();
-      if (ctx && !fg.running) {
-        /* 静态初始砧板背景预览 */
-        var bgGrad = ctx.createLinearGradient(0, 0, 0, fg.h);
-        bgGrad.addColorStop(0, '#443347');
-        bgGrad.addColorStop(1, '#3c2a3f');
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(0, 0, fg.w, fg.h);
+      resizeFruitCanvas();
+      var stage = $('fruitStage');
+      if (stage && typeof global.ResizeObserver === 'function') {
+        fruitResizeObs = new global.ResizeObserver(function () {
+          if (activeGame === 'fruit') resizeFruitCanvas();
+        });
+        fruitResizeObs.observe(stage);
       }
     }
   }
@@ -1180,12 +1264,27 @@
     global.addEventListener('pointerup', endPointers);
     global.addEventListener('pointercancel', endPointers);
     global.addEventListener('resize', function () {
-      if (activeGame === 'fruit' && fg.running) resizeFruitCanvas();
+      if (activeGame === 'fruit') resizeFruitCanvas();
+      else if (activeGame === 'bubble' && $('gamesPage') && !$('gamesPage').hidden) {
+        var spec = bubbleGridSpec();
+        if (spec.cols !== bubbleCols) render();
+      }
     });
+    function onFsChange() {
+      syncFullscreenBtn();
+      if (activeGame === 'fruit') resizeFruitCanvas();
+    }
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
 
     page.addEventListener('click', function (e) {
       var t = e.target;
       if (!t || !t.closest) return;
+
+      if (t.closest('[data-games-fs]')) {
+        toggleBrowserFullscreen();
+        return;
+      }
 
       var tab = t.closest('[data-game-tab]');
       if (tab) {
@@ -1258,6 +1357,6 @@
 
   global.GamesPage = {
     render: function () { bind(); render(); },
-    leave: function () { stopBackgroundTimers(); }
+    leave: function () { stopBackgroundTimers(); exitFullscreenIfActive(); }
   };
 })(window);
