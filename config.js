@@ -30,8 +30,9 @@ window.LOVE_CONFIG = {
     token: '',               // 留空即可；下方 encryptedToken 会由空间密码自动解开
     encryptedToken: {
       iter: 150000,
-      salt: 'QOOXNEz2TOgYymaMkLEkcw==',
-      ct: 'R2rV2N6XzB2exR6+C9Sa3WnynqfmpUE2oaJanXVg5jGY3U3lfhCL1sVWMr6uVd3xltft1D06nfnWLFMowuL0T4h8S5I='
+      salt: 'vTl5P1+HdV5J+FZ31YZDBw==',
+      ct: 'VRSkrl+nPHIZfsC0kZKnotHtIGrwXyH8hQQ0lh/NKIA5Pq/ZlzPmE+nWp7cVud29y8+oOkpcMdYZ6A0XCjnnNhUWoDU=',
+      at: 1796527621580
     },
     iterations: 150000       // 密码派生迭代次数：越大越慢、越难猜
   },

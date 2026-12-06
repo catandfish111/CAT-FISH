@@ -66,8 +66,9 @@
   var online = (typeof global.navigator === 'undefined') ? true : global.navigator.onLine !== false;
   var listeners = [];
   var chains = {};
-  var META = null;        /* { v, kdf, iter, salt, wrap, sha } */
+  var META = null;        /* { v, kdf, iter, salt, wrap, sha, tokenAt } */
   var DEK = null;         /* 解密用的 CryptoKey */
+  var lastMetaSha = '';   /* 记录上次同步时的 meta.json sha，用于自动察觉云端密钥轮换 */
   var branchState = 0;    /* 0 未知、1 已存在 */
   var polling = false;
 
@@ -90,6 +91,7 @@
         if (parsed && parsed.docs && typeof parsed.docs === 'object') docs = parsed.docs;
         if (parsed && typeof parsed.lastSync === 'number') lastSync = parsed.lastSync;
         if (parsed && Array.isArray(parsed.pendingSeed)) pendingSeed = parsed.pendingSeed;
+        if (parsed && typeof parsed.lastMetaSha === 'string') lastMetaSha = parsed.lastMetaSha;
       } catch (e) { /* 数据坏了就从空开始 */ }
     } else {
       /* 从旧版本（本机模式）搬一次数据上来 */
@@ -116,7 +118,7 @@
   function saveCache() {
     var ls = storage();
     if (!ls) return;
-    try { ls.setItem(CACHE_KEY, JSON.stringify({ docs: docs, lastSync: lastSync, pendingSeed: pendingSeed })); } catch (e) { /* 配额满了就忽略 */ }
+    try { ls.setItem(CACHE_KEY, JSON.stringify({ docs: docs, lastSync: lastSync, pendingSeed: pendingSeed, lastMetaSha: lastMetaSha })); } catch (e) { /* 配额满了就忽略 */ }
   }
 
   function saveQueue() {
@@ -241,20 +243,34 @@
   }
 
   /* ---------------- HTTP ---------------- */
-  function authHeaders() {
+  function authHeaders(tokOverride) {
     var h = {
       'Accept': 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28'
     };
-    var tk = hasToken() ? token() : '';
+    if (tokOverride === false) return h;
+    var tk = (typeof tokOverride === 'string') ? tokOverride : (hasToken() ? token() : '');
     if (tk) h['Authorization'] = 'Bearer ' + tk;
     return h;
   }
 
   function request(url, opt) {
     if (typeof global.fetch !== 'function') return Promise.reject(new Error('这个浏览器不支持 fetch'));
-    var options = opt || {};
+    var options = Object.assign({}, opt || {});
     options.cache = 'no-store';
+    if (!options.signal && typeof global.AbortSignal !== 'undefined' && typeof global.AbortSignal.timeout === 'function') {
+      options.signal = global.AbortSignal.timeout(TIMEOUT);
+      return global.fetch(url, options).then(function (res) {
+        online = true;
+        return res;
+      }, function (err) {
+        var isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
+        online = false;
+        lastError = isTimeout ? '请求超时' : ((err && err.message) || '网络未连通');
+        emit('status', status());
+        throw new Error(lastError, { cause: err });
+      });
+    }
     return new Promise(function (resolve, reject) {
       var settled = false;
       var timer = setTimeout(function () {
@@ -280,6 +296,35 @@
         emit('status', status());
         reject(new Error(lastError));
       });
+    });
+  }
+
+  function isAuthErr(err) {
+    return !!(err && (err.status === 401 || err.status === 403));
+  }
+
+  function authErrorMessage(err) {
+    var e = new Error('云端写入密钥已过期或权限不足，请在设置里更新一次密钥', { cause: err });
+    e.status = err && err.status;
+    e.authFailed = true;
+    return e;
+  }
+
+  function verifyToken(tok) {
+    var clean = String(tok == null ? '' : tok).trim();
+    if (!clean) return Promise.resolve({ ok: false, status: 0, message: '密钥为空' });
+    return request(CFG.apiBase + '/repos/' + CFG.repo, { headers: authHeaders(clean) }).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+        if (!res.ok) {
+          return { ok: false, status: res.status, message: (data && data.message) || ('GitHub ' + res.status) };
+        }
+        var canPush = !!(data && data.permissions && data.permissions.push);
+        return { ok: canPush, status: res.status, message: canPush ? 'ok' : '这枚密钥没有仓库写入权限' };
+      });
+    }, function (err) {
+      return { ok: false, status: 0, offline: true, message: (err && err.message) || '网络未连通' };
     });
   }
 
@@ -354,7 +399,11 @@
     return request(CFG.apiBase + '/repos/' + CFG.repo + '/git/ref/heads/' + encodeURIComponent(CFG.branch), { headers: authHeaders() })
       .then(function (res) {
         if (res.ok) { branchState = 1; return true; }
-        if (res.status !== 404 && res.status !== 409 && res.status !== 422) throw new Error('仓库访问失败 ' + res.status);
+        if (res.status !== 404 && res.status !== 409 && res.status !== 422) {
+          var err = new Error('仓库访问失败 ' + res.status);
+          err.status = res.status;
+          throw err;
+        }
         return createBranch();
       });
   }
@@ -393,9 +442,20 @@
   }
 
   /* ---------------- 文件读写 ---------------- */
-  /* 走 api.github.com 读一个文件（带 token 时是私密的，不带时是匿名的，每小时 60 次） */
+  /* 走 api.github.com 读一个文件；如果本机旧 token 报 401/403，立刻降级匿名再读一次，
+     确保过期密钥永远不会把读取 meta.json 或公开加密文档一起锁死 */
+  function apiGetWithAnonFallback(url) {
+    var usedAuth = hasToken();
+    return request(url, { headers: authHeaders() }).then(function (res) {
+      if (usedAuth && (res.status === 401 || res.status === 403)) {
+        return request(url, { headers: authHeaders(false) });
+      }
+      return res;
+    });
+  }
+
   function apiTextFile(path) {
-    return request(apiUrl(path) + '?ref=' + encodeURIComponent(CFG.branch), { headers: authHeaders() }).then(function (res) {
+    return apiGetWithAnonFallback(apiUrl(path) + '?ref=' + encodeURIComponent(CFG.branch)).then(function (res) {
       if (res.status === 404) return null;
       if (!res.ok) {
         var err = new Error('读取失败 ' + res.status);
@@ -410,7 +470,7 @@
   }
 
   function apiBinaryFile(path) {
-    return request(apiUrl(path) + '?ref=' + encodeURIComponent(CFG.branch), { headers: authHeaders() }).then(function (res) {
+    return apiGetWithAnonFallback(apiUrl(path) + '?ref=' + encodeURIComponent(CFG.branch)).then(function (res) {
       if (res.status === 404) return null;
       if (!res.ok) {
         var err = new Error('读取失败 ' + res.status);
@@ -461,7 +521,7 @@
   function readTextFile(path) {
     if (!apiUsable()) return rawTextFile(path);
     return apiTextFile(path).catch(function (err) {
-      if (err && err.status && err.status !== 403 && err.status !== 429) throw err;
+      if (err && err.status && err.status !== 401 && err.status !== 403 && err.status !== 429) throw err;
       if (err && !err.status) apiBrokenAt = Date.now();
       if (!rawUsable()) throw err;
       return rawTextFile(path).then(null, function () {
@@ -474,7 +534,7 @@
   function readBinaryFile(path) {
     if (!apiUsable()) return rawBinaryFile(path);
     return apiBinaryFile(path).catch(function (err) {
-      if (err && err.status && err.status !== 403 && err.status !== 429) throw err;
+      if (err && err.status && err.status !== 401 && err.status !== 403 && err.status !== 429) throw err;
       if (err && !err.status) apiBrokenAt = Date.now();
       if (!rawUsable()) throw err;
       return rawBinaryFile(path).then(null, function () {
@@ -491,27 +551,49 @@
       .catch(function (err) { if (err && err.status === 404) return null; throw err; });
   }
 
-  /* 写一个文件；shaHint 是本地记住的版本号，对不上会抛 conflict */
-  function putFile(path, base64, message, shaHint) {
-    if (!hasToken()) return Promise.reject(new Error('这台设备没有写入密钥'));
+  /* 写一个文件；遇到 401/403 时自动从云端 meta.json 拉取最新轮换密钥并无感重试一次 */
+  function putFile(path, base64, message, shaHint, _retriedAuth) {
+    function runWrite() {
+      if (!hasToken()) return Promise.reject(new Error('这台设备没有写入密钥'));
 
-    function send(sha) {
-      var body = { message: message, content: base64, branch: CFG.branch };
-      if (sha) body.sha = sha;
-      return gh('PUT', apiUrl(path), body);
+      function send(sha) {
+        var body = { message: message, content: base64, branch: CFG.branch };
+        if (sha) body.sha = sha;
+        return gh('PUT', apiUrl(path), body);
+      }
+
+      return ensureBranch().then(function () {
+        return send(shaHint);
+      }).catch(function (err) {
+        /* 409/422 常见于：本地 sha 过期，或者刚才走 raw 读到内容但没有 sha。
+           重新问一次当前文件的 sha，再写一次。 */
+        if (err && (err.status === 409 || err.status === 422)) {
+          return getMeta(path).then(function (meta) {
+            if (!meta || !meta.sha) throw err;
+            return send(meta.sha);
+          });
+        }
+        throw err;
+      });
     }
 
-    return ensureBranch().then(function () {
-      return send(shaHint);
-    }).catch(function (err) {
-      /* 409/422 常见于：本地 sha 过期，或者刚才走 raw 读到内容但没有 sha。
-         重新问一次当前文件的 sha，再写一次。 */
-      if (err && (err.status === 409 || err.status === 422)) {
-        return getMeta(path).then(function (meta) {
-          if (!meta || !meta.sha) throw err;
-          return send(meta.sha);
+    var start = hasToken()
+      ? runWrite()
+      : (!_retriedAuth && DEK
+        ? syncTokenFromCloud(true).then(function (changed) {
+          if (!changed && !hasToken()) throw new Error('这台设备没有写入密钥');
+          return runWrite();
+        })
+        : Promise.reject(new Error('这台设备没有写入密钥')));
+
+    return start.catch(function (err) {
+      if (!_retriedAuth && isAuthErr(err) && DEK && path !== metaPath()) {
+        return syncTokenFromCloud(true).then(function (changed) {
+          if (changed) return putFile(path, base64, message, shaHint, true);
+          throw authErrorMessage(err);
         });
       }
+      if (isAuthErr(err)) throw authErrorMessage(err);
       throw err;
     }).then(function (res) {
       dropTree();                                    /* 本地刚写过，清单作废 */
@@ -522,7 +604,7 @@
     });
   }
 
-  function deleteFile(path, message) {
+  function deleteFile(path, message, _retriedAuth) {
     if (!hasToken()) return Promise.reject(new Error('这台设备没有写入密钥'));
     return getMeta(path).then(function (meta) {
       if (!meta) return false;
@@ -530,13 +612,21 @@
         dropTree();
         return true;
       });
+    }).catch(function (err) {
+      if (!_retriedAuth && isAuthErr(err) && DEK) {
+        return syncTokenFromCloud(true).then(function (changed) {
+          if (changed) return deleteFile(path, message, true);
+          throw authErrorMessage(err);
+        });
+      }
+      if (isAuthErr(err)) throw authErrorMessage(err);
+      throw err;
     });
   }
 
-  /* 一次拿到 data 分支的文件清单（匿名也能读公开仓库），
-     这样就不用把每个文档都读一遍，只读变了的 */
+  /* 一次拿到 data 分支的文件清单（旧 token 过期时自动退回匿名读取，绝不锁死） */
   function treeMap() {
-    return request(CFG.apiBase + '/repos/' + CFG.repo + '/git/trees/' + encodeURIComponent(CFG.branch) + '?recursive=1', { headers: authHeaders() })
+    return apiGetWithAnonFallback(CFG.apiBase + '/repos/' + CFG.repo + '/git/trees/' + encodeURIComponent(CFG.branch) + '?recursive=1')
       .then(function (res) {
         if (res.status === 404 || res.status === 409) return {};
         if (res.status === 401 || res.status === 403) { apiBrokenAt = Date.now(); return null; }
@@ -641,6 +731,93 @@
     return aesDecrypt(dekKey, fromB64(wrapped)).then(function (bytes) { return utf8Text(bytes).trim(); }).catch(function () { return ''; });
   }
 
+  function cleanMetaPayload(meta) {
+    return {
+      v: meta.v || 2,
+      kdf: meta.kdf || 'PBKDF2-SHA256',
+      iter: meta.iter || CFG.iterations,
+      salt: meta.salt,
+      wrap: meta.wrap,
+      wrappedToken: meta.wrappedToken || '',
+      tokenAt: Number(meta.tokenAt) || Date.now(),
+      at: Number(meta.at) || Date.now()
+    };
+  }
+
+  function persistWrappedTokenToMeta(dekKey, tok, metaHint) {
+    if (!dekKey || !tok || !SECURE) return Promise.resolve(false);
+    var loadMeta = metaHint ? Promise.resolve(metaHint) : readMeta(true);
+    return loadMeta.then(function (meta) {
+      if (!meta || !meta.salt || !meta.wrap) return false;
+      return wrapTokenWithDek(dekKey, tok).then(function (wt) {
+        if (!wt) return false;
+        var nextMeta = cleanMetaPayload(meta);
+        nextMeta.wrappedToken = wt;
+        nextMeta.tokenAt = Date.now();
+        return putFile(metaPath(), toB64(utf8Bytes(JSON.stringify(nextMeta))), 'space: 同步加密写入凭证', meta.sha || '', true)
+          .then(function (newSha) {
+            nextMeta.sha = newSha || meta.sha || '';
+            nextMeta._at = Date.now();
+            META = nextMeta;
+            if (nextMeta.sha) { lastMetaSha = nextMeta.sha; saveCache(); }
+            return true;
+          });
+      });
+    }).catch(function () { return false; });
+  }
+
+  /* 从云端 meta.json 自动同步最新写入密钥（支持另一台设备或部署脚本轮换后无感接管） */
+  var tokenSyncing = null;
+  function syncTokenFromCloud(force) {
+    if (!DEK || !configured) return Promise.resolve(false);
+    if (tokenSyncing) return tokenSyncing;
+    tokenSyncing = readMeta(!!force).then(function (meta) {
+      if (!meta) return false;
+      META = meta;
+      if (meta.sha && meta.sha !== lastMetaSha) {
+        lastMetaSha = meta.sha;
+        saveCache();
+      }
+      if (!meta.wrappedToken) return false;
+      return unwrapTokenWithDek(DEK, meta.wrappedToken).then(function (fresh) {
+        if (!fresh) return false;
+        var current = token();
+        if (fresh !== current) {
+          setToken(fresh);
+          branchState = 0;
+          apiBrokenAt = 0;
+          return true;
+        }
+        return false;
+      });
+    }).catch(function () { return false; }).then(function (changed) {
+      tokenSyncing = null;
+      return changed;
+    });
+    return tokenSyncing;
+  }
+
+  /* 按优先级在多个候选密钥中挑出实际具备仓库写权限的那一枚 */
+  function pickWorkingToken(candidates) {
+    var unique = [];
+    for (var i = 0; i < candidates.length; i += 1) {
+      var t = String(candidates[i] || '').trim();
+      if (t && unique.indexOf(t) < 0) unique.push(t);
+    }
+    if (!unique.length) return Promise.resolve('');
+    if (unique.length === 1) return Promise.resolve(unique[0]);
+    var idx = 0;
+    function next() {
+      if (idx >= unique.length) return Promise.resolve(unique[0]);
+      var cand = unique[idx++];
+      return verifyToken(cand).then(function (res) {
+        if (res.ok || res.offline) return cand;
+        return next();
+      });
+    }
+    return next();
+  }
+
   function openWithMeta(meta, password) {
     /* 密码派生要几百毫秒，这段时间和「取文件清单」没有依赖关系，并行做掉 */
     prefetchTree();
@@ -649,24 +826,35 @@
         return importDek(dekBytes).then(function (key) {
           META = meta;
           META._at = Date.now();
+          if (meta.sha) lastMetaSha = meta.sha;
           rememberDek(key, dekBytes);
-          /* 自动解开写入密钥：优先用 meta.wrappedToken，其次用 config.encryptedToken 并升级写回 meta */
-          var tokStep = meta.wrappedToken
-            ? unwrapTokenWithDek(key, meta.wrappedToken).then(function (tok) { if (tok) setToken(tok); })
-            : (!hasToken()
-              ? unlockTokenFromConfig(password).then(function (tok) { if (tok) setToken(tok); })
-              : Promise.resolve());
-          return tokStep.then(function () {
-            if (!meta.wrappedToken && hasToken()) {
-              wrapTokenWithDek(key, token()).then(function (wt) {
-                if (!wt) return;
-                meta.wrappedToken = wt;
-                putFile(metaPath(), toB64(utf8Bytes(JSON.stringify(meta))), 'space: 绑定加密写入凭证', meta.sha || '')
-                  .then(function (newSha) { if (newSha) meta.sha = newSha; }, function () { /* 忽略 */ });
-              });
-            }
-            emit('status', status());
-            return true;
+          saveCache();
+          /* 自动汇聚三路候选密钥（云端 meta.wrappedToken / config.encryptedToken / 本机已存密钥）：
+             无论密钥在哪一端更新过，只要密码正确，自动选出有效可写的那一枚并回写云端 meta.json！ */
+          return Promise.all([
+            meta.wrappedToken ? unwrapTokenWithDek(key, meta.wrappedToken) : Promise.resolve(''),
+            unlockTokenFromConfig(password)
+          ]).then(function (pair) {
+            var tokMeta = pair[0] || '';
+            var tokCfg = pair[1] || '';
+            var tokLocal = token() || '';
+            var metaAt = Number(meta.tokenAt || meta.at) || 0;
+            var cfgAt = Number(CFG.encryptedToken && CFG.encryptedToken.at) || 0;
+            var ordered = (tokCfg && cfgAt > metaAt)
+              ? [tokCfg, tokMeta, tokLocal]
+              : [tokMeta, tokCfg, tokLocal];
+            return pickWorkingToken(ordered).then(function (chosen) {
+              if (chosen) {
+                setToken(chosen);
+                branchState = 0;
+                apiBrokenAt = 0;
+                if (chosen !== tokMeta) {
+                  persistWrappedTokenToMeta(key, chosen, meta);
+                }
+              }
+              emit('status', status());
+              return true;
+            });
           });
         });
       });
@@ -674,6 +862,29 @@
       var err = new Error('密码不对');
       err.wrongPassword = true;
       throw err;
+    });
+  }
+
+  /* 手动更换写入密钥：先验证写权限，再同步加密写回云端 meta.json，让所有设备输入密码即可自动生效 */
+  function updateToken(newValue) {
+    var clean = String(newValue == null ? '' : newValue).trim();
+    if (!clean) return Promise.reject(new Error('先把密钥粘进来'));
+    return verifyToken(clean).then(function (res) {
+      if (!res.ok) {
+        throw new Error(res.status === 401
+          ? '这枚密钥无效或已过期（401），请重新生成 GitHub 写入密钥'
+          : (res.message || '密钥验证未通过'));
+      }
+      setToken(clean);
+      branchState = 0;
+      apiBrokenAt = 0;
+      if (!DEK) return { ok: true, syncedCloud: false };
+      return persistWrappedTokenToMeta(DEK, clean).then(function (synced) {
+        return flushQueue().then(function () {
+          emit('status', status());
+          return { ok: true, syncedCloud: !!synced };
+        });
+      });
     });
   }
 
@@ -755,7 +966,8 @@
               salt: salt,
               wrap: toB64(wrapped),
               wrappedToken: (old && old.wrappedToken) ? old.wrappedToken : '',
-              at: Date.now()
+              tokenAt: (old && old.tokenAt) ? old.tokenAt : Date.now(),
+              at: (old && old.at) ? old.at : Date.now()
             };
             var ensureWt = (!meta.wrappedToken && hasToken())
               ? wrapTokenWithDek(DEK, token()).then(function (wt) { if (wt) meta.wrappedToken = wt; })
@@ -818,9 +1030,15 @@
   function fetchAll() {
     if (!configured || !DEK) return Promise.resolve(false);
     return takeTree().then(function (map) {
-      var jobs = [];
-      for (var i = 0; i < CFG.docs.length; i += 1) jobs.push(syncDoc(CFG.docs[i], map));
-      return Promise.all(jobs);
+      var mSha = map && map[metaPath()];
+      var tokenStep = ((mSha && mSha !== lastMetaSha) || !hasToken())
+        ? syncTokenFromCloud(true)
+        : Promise.resolve(false);
+      return tokenStep.then(function () {
+        var jobs = [];
+        for (var i = 0; i < CFG.docs.length; i += 1) jobs.push(syncDoc(CFG.docs[i], map));
+        return Promise.all(jobs);
+      });
     }).then(function () {
       lastSync = Date.now();
       online = true;
@@ -1196,9 +1414,32 @@
       })
       .then(function () {
         return step('读取 meta', function () {
-          return readMeta().then(function (meta) {
+          return readMeta(true).then(function (meta) {
             if (!meta) throw new Error('仓库里还没有 meta.json（还没建立空间）');
             return '已建立于 ' + new Date(Number(meta.at) || 0).toLocaleString();
+          });
+        });
+      })
+      .then(function () {
+        return step('写入密钥校验', function () {
+          if (!hasToken()) {
+            return syncTokenFromCloud(true).then(function () {
+              if (!hasToken()) throw new Error('还没有写入密钥');
+              return verifyToken(token());
+            }).then(function (res) {
+              if (!res.ok) throw new Error(res.message || '写入密钥不可用');
+              return '已自动从云端恢复有效写入密钥';
+            });
+          }
+          return verifyToken(token()).then(function (res) {
+            if (res.ok) return '当前写入密钥有效且具备仓库写权限';
+            return syncTokenFromCloud(true).then(function (changed) {
+              if (!changed) throw new Error(res.status === 401 ? '写入密钥已过期（401），需更新' : (res.message || '写入密钥不可用'));
+              return verifyToken(token()).then(function (res2) {
+                if (!res2.ok) throw new Error(res2.message || '云端密钥也不可用');
+                return '已自动切换为云端最新写入密钥';
+              });
+            });
           });
         });
       })
@@ -1282,6 +1523,9 @@
     clearKey: clearKey,
     token: token,
     setToken: setToken,
+    updateToken: updateToken,
+    verifyToken: verifyToken,
+    syncTokenFromCloud: syncTokenFromCloud,
     hasToken: hasToken,
     uploadMedia: uploadMedia,
     readMedia: readMedia,

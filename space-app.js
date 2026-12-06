@@ -828,7 +828,7 @@
       '<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:11px;color:var(--sp-muted);">' +
       (hasTok ? '已由空间密码自动解锁 · 点此可更换密钥' : '手动填写 GitHub 写入密钥（可选）') + '</summary>' +
       '<div style="margin-top:8px;">' +
-      '<input class="bubu-field" id="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="GitHub 写入密钥（只存这台设备）">' +
+      '<input class="bubu-field" id="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="GitHub 写入密钥（保存后自动加密同步给所有设备）">' +
       '<div class="bubu-form-actions">' +
       '<button class="bubu-primary" type="button" data-photo-token-save>保存密钥</button>' +
       '<button type="button" data-photo-refresh>立即同步</button>' +
@@ -1377,17 +1377,26 @@
       var value = tk ? tk.value.trim() : '';
       if (!value) { toast('先把密钥粘进来'); return true; }
       if (!photoStore() || !photoStore().enabled) { toast('config.js 里还没配 storage.repo'); return true; }
-      photoStore().setToken(value);
-      if (tk) tk.value = '';
-      fillPhotoStats();
-      renderPanel('settings', currentBody);
-      /* 这台设备还没解锁过云端：贴好密钥后要重新输一次密码，才能建立 / 打开云端空间 */
-      if (S.configured && (!S.hasKey || !S.hasKey())) {
-        relockForPassword('密钥存好了，再输一次空间密码：会把这台设备的内容加密传到云端。');
-        return true;
-      }
-      toast('密钥存好了，正在同步…');
-      S.refresh().then(function () { refreshUI(); }, function () { /* 网络不好就算了 */ });
+      toast('正在验证并加密同步新密钥…');
+      var saveJob = (typeof S.updateToken === 'function')
+        ? S.updateToken(value)
+        : Promise.resolve().then(function () { photoStore().setToken(value); return { ok: true, syncedCloud: false }; });
+      saveJob.then(function (res) {
+        if (tk) tk.value = '';
+        fillPhotoStats();
+        renderPanel('settings', currentBody);
+        /* 这台设备还没解锁过云端：贴好密钥后要重新输一次密码，才能建立 / 打开云端空间 */
+        if (S.configured && (!S.hasKey || !S.hasKey())) {
+          relockForPassword('密钥验证通过，再输一次空间密码：会把这台设备的内容与密钥加密同步到云端。');
+          return;
+        }
+        toast(res && res.syncedCloud
+          ? '新密钥已加密同步至云端，所有设备输密码即可自动生效'
+          : '密钥验证通过，正在同步…');
+        S.refresh().then(function () { refreshUI(); }, function () { /* 网络不好就算了 */ });
+      }, function (err) {
+        toast('保存密钥失败：' + ((err && err.message) || '请检查密钥是否有效'));
+      });
       return true;
     }
     if (hit('[data-photo-token-clear]')) {
